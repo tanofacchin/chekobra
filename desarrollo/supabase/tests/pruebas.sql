@@ -66,7 +66,7 @@ do $$ begin
   if (select count(*) from public.empresas) <> 1 then raise exception 'FALLÓ: B ve otras empresas'; end if;
   if exists (select 1 from public.equipos where codigo = 'EX-01') then raise exception 'FALLÓ: B ve equipos de A'; end if;
   if exists (select 1 from public.miembros where nombre like 'Operario A%') then raise exception 'FALLÓ: B ve personal de A'; end if;
-  if (select count(*) from public.plantillas) <> 26 then raise exception 'FALLÓ: B no ve las 26 plantillas base (v1 y v2)'; end if;
+  if (select count(*) from public.plantillas) <> 27 then raise exception 'FALLÓ: B no ve las 27 plantillas base (v1, v2 y grúa)'; end if;
 end $$;
 -- B no puede meterse en A
 select pg_temp.esperar_error($$insert into public.miembros (empresa_id, user_id, nombre, rol)
@@ -596,7 +596,7 @@ reset role;
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 do $$ declare c jsonb; r1 jsonb; r2 jsonb; begin
-  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', '2026-11-30');
+  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', greatest(current_date, '2026-11-30'));
   select x into r1 from jsonb_array_elements(c->'filas') x where x->>'codigo' = 'RE-OT' and x->>'obra' = 'Ruta 5';
   select x into r2 from jsonb_array_elements(c->'filas') x where x->>'codigo' = 'RE-OT' and x->>'obra' = 'Ruta 9';
   -- Ruta 5: 8 h (la jornada no apta no cuenta), Ruta 9: 24 h. Combustible 320 l / $320.000 y reparación $85.000 se reparten 25 % / 75 %
@@ -874,7 +874,7 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 insert into public.costos_personal (miembro_id, empresa_id, costo_hora) select :'opA3_id', v, 5000 from ctx where k = 'A';
 update public.obras set presupuesto_mensual = 1000000 where id = :'obraA_id';
 do $$ declare c jsonb; r jsonb; begin
-  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', '2026-11-30');
+  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', greatest(current_date, '2026-11-30'));
   -- jornada del 12/11 de Operario A3 en Ruta 5 (RE-OT): de 07:00 a la hora del cierre → mano de obra > 0 y suma al total
   select x into r from jsonb_array_elements(c->'filas') x where x->>'codigo' = 'RE-OT' and x->>'obra' = 'Ruta 5';
   if not (c->>'con_mano_obra')::boolean or coalesce((r->>'mano_obra')::numeric, 0) <= 0 then raise exception 'FALLÓ: mano de obra %', r; end if;
@@ -887,7 +887,7 @@ set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
 do $$ declare c jsonb; begin
   if exists (select 1 from public.costos_personal) then raise exception 'FALLÓ: supervisora ve costos del personal'; end if;
-  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', '2026-11-30');
+  c := public.costos_por_obra((select v from ctx where k = 'A'), '2026-11-01', greatest(current_date, '2026-11-30'));
   if (c->>'con_mano_obra')::boolean or exists (select 1 from jsonb_array_elements(c->'filas') x where x->>'mano_obra' is not null) then raise exception 'FALLÓ: supervisora ve mano de obra'; end if;
 end $$;
 reset role;

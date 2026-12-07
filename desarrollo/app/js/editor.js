@@ -32,6 +32,7 @@ export function vPlantillas() {
     return `<div class="eqrow"><span class="eqcode">${propia ? 'v' + f.vig.version : 'Estándar'}</span>
       <div><b>${esc(f.vig.nombre)}</b> <span class="chip plain">${esc((RUBROS.find(r => r[0] === f.vig.rubro) || [, f.vig.rubro])[1])}</span>
         <div class="small muted">${n} puntos · ${c} críticos · se mide en ${f.vig.medidor === 'km' ? 'km' : 'horas'}${propia && f.vig.basada_en ? ` · copia de "${esc(nombreDe(f.vig.basada_en))}"` : ''}</div>
+        ${!propia && f.vig.nota ? `<div class="small warnbox">${esc(f.vig.nota)}</div>` : ''}
         <div class="small">${u.length ? `La usa${u.length > 1 ? 'n' : ''}: ${u.map(e => `<span class="eqcode">${esc(e.codigo)}</span>`).join(' ')}` : '<span class="muted">Ningún equipo la usa</span>'}</div></div>
       <div class="row" style="justify-content:flex-end">${!esAdmin() ? '' : propia
         ? `<button class="btn sm primary" data-act="edAbrir" data-clave="${esc(f.clave)}">Editar</button>
@@ -52,7 +53,7 @@ export function vPlantillas() {
 }
 
 export async function cargarPlantillas() {
-  const { data, error } = await sb.from('plantillas').select('id, empresa_id, clave, nombre, rubro, medidor, version, secciones, basada_en').eq('activa', true);
+  const { data, error } = await sb.from('plantillas').select('id, empresa_id, clave, nombre, rubro, medidor, version, secciones, basada_en, nota').eq('activa', true);
   if (error) { toast(msgError(error)); return; }
   T().pls = data; render();
 }
