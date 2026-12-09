@@ -546,3 +546,52 @@ button.tl-it{cursor:pointer}button.tl-it:hover .t{text-decoration:underline}
 .alertas-carga{margin:6px 0;padding-left:18px;font-size:.9rem}
 .alertas-carga li{margin:2px 0}
 .nivel.cupo{display:block;width:100%;max-width:120px;margin-left:auto}
+
+/* ---- vista rápida del celular ---- */
+.rp-kpis .kpi b{font-size:1.8rem}
+.rp-lista{display:flex;flex-direction:column;gap:10px}
+.rp-item{display:flex;flex-direction:column;gap:4px;border:1.5px solid var(--line);border-radius:var(--r);padding:12px}
+.rp-item .chip{align-self:flex-start}
+.rp-acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.rp-acc .btn{flex:1 1 120px}
+.rp-acc .inp{flex:1 1 100%}
+.rp-fila{display:flex;gap:10px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
+.rp-fila:last-of-type{border-bottom:0}
+/* ---- métricas de uso ---- */
+.met td.m-ok{color:var(--ok);font-weight:600}.met td.m-warn{color:var(--warn);font-weight:600}.met td.m-bad{color:var(--bad);font-weight:700}
+/* ---- ayuda de bienvenida ---- */
+.ayuda{max-width:520px}
+.ayuda-card{align-items:center;text-align:center;gap:12px;padding:28px 22px}
+.ayuda-ico{width:84px;height:84px;border-radius:24px;background:var(--accent-soft);color:var(--ink);display:flex;align-items:center;justify-content:center}
+.ayuda-ico svg{width:48px;height:48px}
+.ayuda-txt{font-size:1.08rem;line-height:1.5;max-width:36ch}
+.ayuda-puntos{display:flex;gap:6px}.ayuda-puntos span{width:8px;height:8px;border-radius:50%;background:var(--line)}.ayuda-puntos span.on{background:var(--accent);width:22px;border-radius:4px}
+.ayuda-card .row{width:100%}.ayuda-card .row .btn{flex:1}
+/* ---- kit de arranque ---- */
+.kit-pasos{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-direction:column}
+.kit-pasos li{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.kit-pasos li:last-child{border-bottom:0}
+.kit-tilde{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.85rem}
+.kit-pasos li.hecho .kit-tilde{background:var(--ok);border-color:var(--ok);color:#fff}
+.kit-pasos li.hecho b{color:var(--muted);text-decoration:line-through}
+.kit-opciones{display:flex;flex-wrap:wrap;gap:8px 18px}
+.kit-sec{margin-top:18px}
+.accesos{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.acceso{border:2px dashed #1a1e22;border-radius:12px;padding:12px;background:#fff;color:#1a1e22;display:flex;flex-direction:column;gap:8px;break-inside:avoid}
+.acc-cab{display:flex;justify-content:space-between;align-items:baseline}
+.acc-cuerpo{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center}
+.acc-qr svg{width:96px;height:96px;display:block}
+.acceso dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin:0;font-size:.95rem}.acceso dt{display:none}.acceso dd{margin:0;display:flex;flex-direction:column}.acceso dd::before{content:attr(data-t);font-size:.7rem;color:#59616a;text-transform:uppercase;letter-spacing:.05em}
+.acc-pin{letter-spacing:.2em}
+.acc-pasos{margin:0;padding-left:18px;font-size:.85rem}
+.acc-pie{margin:0;font-size:.75rem;color:#59616a}
+.guia{background:#fff;color:#1a1e22;border-radius:12px;padding:20px}
+.kit-pasos.imp li{grid-template-columns:28px 1fr}
+@media print{
+  .kit-sec{break-before:page;margin:0}
+  .kit-sec:first-of-type{break-before:auto}
+  .kit-pag{break-before:page}
+  .accesos{grid-template-columns:1fr 1fr;gap:6mm}
+  .guia{padding:0}
+}
+.top .btn-s.ayuda-btn{width:40px;height:40px;padding:0;font-weight:800;border-radius:50%}

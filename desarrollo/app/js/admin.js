@@ -20,18 +20,21 @@ import * as Cat from './caterpillar.js';
 import * as Dep from './deposito.js';
 import * as Imp from './importar.js';
 import * as Tj from './tarjetero.js';
+import * as Rap from './rapido.js';
+import * as Met from './metricas.js';
+import * as Kit from './kit.js';
 
 const T = () => S.adm;
 export function reiniciar() {
   const d = new Date(); d.setDate(d.getDate() - 6);
   S.adm = {
-    tab: 'resumen', cargando: false, err: '', d: null, detalle: null, det: null, confirm: null,
+    tab: Rap.esCelular() ? 'rapido' : 'resumen', cargando: false, err: '', d: null, detalle: null, det: null, confirm: null,
     f: { desde: dayKey(d), hasta: dayKey(new Date()), equipo: '', operario: '', resultado: '' }, jornadas: null,
     liberar: null, nota: '', reparar: null, addEq: null, addPer: null, pin: null, nuevaObra: '',
     recargar: () => cargar(), recargarDetalle: id => cargarDetalle(id),
   };
 }
-export const clave = () => { const a = T(); return a ? [a.tab, a.detalle, a.ficha && a.ficha.id, !!a.etiquetas, !!a.rd, a.as && a.as.vista, !!(a.as && a.as.cartel)].join(',') : ''; };
+export const clave = () => { const a = T(); return a ? [a.tab, a.detalle, a.ficha && a.ficha.id, !!a.etiquetas, !!a.rd, !!a.kit, a.as && a.as.vista, !!(a.as && a.as.cartel)].join(',') : ''; };
 export const despues = () => { Ind.despues(); Mapa.despues(); };
 const E = () => S.m.empresa_id;
 
@@ -75,6 +78,7 @@ export async function cargar() {
       costoPersonal: Object.fromEntries((cp.data || []).map(x => [x.miembro_id, x.costo_hora])), lecturas: lf.error ? [] : lf.data, marcasPendientes: mp.count || 0, cargasObservadas: co2.count || 0, valesPedidos: vp.count || 0 };
     if (a.tab === 'mantenimiento' && !a.mt) Mt.cargarMant();
     if (a.tab === 'indicadores' && !(a.ind && a.ind.datos)) Ind.cargarIndicadores();
+    if (a.tab === 'rapido') Rap.cargarRapido();
     if (a.tab === 'combustible' && !(a.cb && a.cb.datos)) Cb.cargarCombustible();
     if (a.tab === 'taller' && !(a.ot && a.ot.lista)) Tal.cargarTaller();
     if (a.tab === 'costos' && !(a.cs && a.cs.datos)) Cs.cargarCostos();
@@ -145,12 +149,13 @@ export function vista() {
   if (!a.d) return `<main class="wrap wide">${a.err ? `<div class="badbox">${esc(a.err)}</div><button class="btn" data-act="admRecargar">Reintentar</button>` : '<p class="muted">Cargando panel…</p>'}</main>`;
   if (a.rd) return Rd.vResumenDia();
   if (a.ficha) return Rep.vFicha();
+  if (a.kit) return Kit.vKit();
   if (a.as && a.as.cartel) return Tj.vCartel();
   if (a.etiquetas) return vEtiquetas(a.d.equipos.filter(e => a.etiquetas.includes(e.id)), S.m.empresa.nombre);
   if (a.detalle) return `<main class="wrap wide"><button class="btn ghost sm no-print" data-act="admVolver" style="align-self:flex-start">← Volver</button>${vDetalle()}</main>`;
-  const tabs = [['resumen', 'Resumen'], ['jornadas', 'Jornadas'], ['fallas', `Fallas${a.d.fallas.length ? ` (${a.d.fallas.length})` : ''}`], ['equipos', 'Equipos'], ['mapa', 'Mapa'], ['taller', `Taller${a.d.ordenes.length ? ` (${a.d.ordenes.length})` : ''}`], ['mantenimiento', `Mantenimiento${alertasFlota().length ? ` (${alertasFlota().length})` : ''}`], ['combustible', `Combustible${Cb.alertasCombustible(a.d.combustible).length ? ` (${Cb.alertasCombustible(a.d.combustible).length})` : ''}`], ['asistencia', 'Asistencia'], ['costos', 'Costos por obra'], ['indicadores', 'Indicadores'], ['plantillas', 'Plantillas'], ['personal', 'Personal y obras'], ...(esAdmin() ? [['auditoria', 'Auditoría']] : [])]
+  const tabs = [...(Rap.esCelular() || a.tab === 'rapido' ? [['rapido', 'Vista rápida']] : []), ['resumen', 'Resumen'], ['jornadas', 'Jornadas'], ['fallas', `Fallas${a.d.fallas.length ? ` (${a.d.fallas.length})` : ''}`], ['equipos', 'Equipos'], ['mapa', 'Mapa'], ['taller', `Taller${a.d.ordenes.length ? ` (${a.d.ordenes.length})` : ''}`], ['mantenimiento', `Mantenimiento${alertasFlota().length ? ` (${alertasFlota().length})` : ''}`], ['combustible', `Combustible${Cb.alertasCombustible(a.d.combustible).length ? ` (${Cb.alertasCombustible(a.d.combustible).length})` : ''}`], ['asistencia', 'Asistencia'], ['costos', 'Costos por obra'], ['indicadores', 'Indicadores'], ['plantillas', 'Plantillas'], ['personal', 'Personal y obras'], ...(esAdmin() ? [['auditoria', 'Auditoría']] : [])]
     .map(([k, l]) => `<button class="tab ${a.tab === k ? 'on' : ''}" data-act="admTab" data-k="${k}">${l}</button>`).join('');
-  const body = { resumen: vResumen, jornadas: vJornadas, fallas: vFallas, equipos: vEquipos, mapa: Mapa.vMapa, taller: Tal.vTallerPanel, costos: Cs.vCostos, auditoria: Au.vAuditoria, mantenimiento: Mt.vMantenimiento, indicadores: Ind.vIndicadores, combustible: Cb.vCombustible, plantillas: Ed.vPlantillas, personal: vPersonal, asistencia: Tj.vAsistencia }[a.tab]();
+  const body = { resumen: vResumen, jornadas: vJornadas, fallas: vFallas, equipos: vEquipos, mapa: Mapa.vMapa, taller: Tal.vTallerPanel, costos: Cs.vCostos, auditoria: Au.vAuditoria, mantenimiento: Mt.vMantenimiento, indicadores: Ind.vIndicadores, combustible: Cb.vCombustible, plantillas: Ed.vPlantillas, personal: vPersonal, asistencia: Tj.vAsistencia, rapido: () => Rap.vRapido(listaAtencion()) }[a.tab]();
   return `<main class="wrap wide"><section class="row no-print" style="justify-content:space-between;align-items:flex-end"><div><p class="eyebrow">${esc(fechaLarga())}</p><h1>${esc(S.m.empresa.nombre)}</h1></div>
     <div class="row"><button class="btn sm" data-act="rdAbrir">Resumen del día</button><button class="btn sm ghost" data-act="admRecargar">${a.cargando ? 'Actualizando…' : 'Actualizar'}</button></div></section>
     ${a.err ? `<div class="badbox">${esc(a.err)}</div>` : ''}<nav class="tabs">${tabs}</nav>${body}</main>`;
@@ -169,7 +174,8 @@ function alertasFlota() {
   return out;
 }
 
-function vResumen() {
+// Lo que requiere atención (resumen y vista rápida del celular): [severidad, título, detalle, botón].
+export function listaAtencion() {
   const d = T().d, activos = d.equipos.filter(e => e.activo);
   const bloq = activos.filter(e => e.estado === 'bloqueado');
   const att = [];
@@ -194,12 +200,15 @@ function vResumen() {
     `Este mes van $ ${fNum(Math.round(p.gastado))} de $ ${fNum(Math.round(p.presu))} (${p.pct} %).`, `<button class="btn sm" data-act="admTab" data-k="costos">Ver</button>`]));
   Cb.alertasTanques(d.tanques).forEach(([s, t, x]) => att.push([s, t, x, `<button class="btn sm" data-act="admTab" data-k="combustible">Ver</button>`]));
   d.miembros.filter(m => m.bloqueado_en).forEach(m => att.push(['bad', `Legajo bloqueado · ${m.nombre}`, `${m.intentos_fallidos} intentos fallidos de PIN · ${fFecha(m.bloqueado_en)} ${fHora(m.bloqueado_en)}`, `<button class="btn sm" data-act="admTab" data-k="personal">Desbloquear</button>`]));
+  return att;
+}
+
+function vResumen() {
+  const d = T().d, activos = d.equipos.filter(e => e.activo);
+  const bloq = activos.filter(e => e.estado === 'bloqueado');
+  const att = listaAtencion();
   const sinCheck = activos.filter(e => e.estado === 'operativo' && !d.hoy.some(j => j.equipo_id === e.id));
-  const vacio = !d.equipos.length ? `<section class="card"><h2>Primeros pasos</h2><ol class="pasos">
-      <li>Cargá las obras en <button class="linkbtn" data-act="admTab" data-k="personal">Personal y obras</button>.</li>
-      <li>Dá de alta los equipos en <button class="linkbtn" data-act="admTab" data-k="equipos">Equipos</button>.</li>
-      <li>Dá de alta a los operarios con legajo y PIN. Entran con el código de empresa <b class="mono">${esc(S.m.empresa.slug)}</b>.</li></ol>
-      ${esAdmin() ? '<p>¿Tenés muchos equipos o personas? <button class="btn sm dark" data-act="impAbrir">Importar todo desde Excel</button></p>' : ''}</section>` : '';
+  const vacio = Kit.vPuestaEnMarcha();
   return `${vacio}<div class="kpis">
       <div class="kpi"><b>${d.hoy.length}</b><span>Checklists hoy</span></div>
       <div class="kpi"><b>${d.abiertas.length}</b><span>Equipos trabajando ahora</span></div>
@@ -357,7 +366,7 @@ function vPersonal() {
       <label class="f">Rol<select class="inp" id="np-rol" data-np="rol"><option value="operario" ${n.rol === 'operario' ? 'selected' : ''}>Operario</option><option value="mecanico" ${n.rol === 'mecanico' ? 'selected' : ''}>Mecánico (taller)</option><option value="supervisor" ${n.rol === 'supervisor' ? 'selected' : ''}>Supervisor</option><option value="personal" ${n.rol === 'personal' ? 'selected' : ''}>Personal de obra (solo marca entrada y salida)</option><option value="reloj" ${n.rol === 'reloj' ? 'selected' : ''}>Reloj del obrador (teléfono fijo para marcar)</option></select></label></div>
       ${n.err ? `<p class="err">${esc(n.err)}</p>` : ''}<div class="row"><button class="btn sm" data-act="admPerCancelar">Cancelar</button><button class="btn sm primary" data-act="admPerGuardar" ${n.ocupado ? 'disabled' : ''}>Dar de alta</button></div>`
     : adm ? '<button class="btn sm dark" data-act="admPerNuevo" style="align-self:flex-start">Dar de alta a una persona</button>' : '';
-  return `${Imp.vImportar()}<div class="cols"><section class="card"><div class="row" style="justify-content:space-between"><h2>Personal (${d.miembros.length})</h2>${adm && !a.imp ? '<button class="btn sm ghost" data-act="impAbrir">Importar desde Excel</button>' : ''}</div>
+  return `${Imp.vImportar()}<div class="cols"><section class="card"><div class="row" style="justify-content:space-between"><h2>Personal (${d.miembros.length})</h2><div class="row">${adm && !a.imp ? '<button class="btn sm ghost" data-act="impAbrir">Importar desde Excel</button>' : ''}<button class="btn sm ghost" data-act="kitAbrir">Kit de arranque</button></div></div>
       <p class="small muted">Operarios, mecánicos, personal de obra y relojes del obrador entran con el código de empresa <b class="mono">${esc(S.m.empresa.slug)}</b>, su legajo y su PIN.</p>${form}${per ? `<div>${per}</div>` : ''}</section>
     <div class="stack">${Seg.vSeguridad()}<section class="card"><h2>Obras</h2>${d.obras.length ? `<div>${d.obras.map(o => `<div class="att" style="grid-template-columns:1fr auto"><div><div class="t">${esc(o.nombre)}${o.activa ? '' : ' <span class="chip">Cerrada</span>'}</div><div class="s">${o.presupuesto_mensual != null ? `Presupuesto $ ${fNum(o.presupuesto_mensual)} por mes` : 'Sin presupuesto'}</div>
         ${a.presu && a.presu.id === o.id ? `<div class="row"><input class="inp num" id="presu-v" type="number" inputmode="decimal" data-presu="v" value="${esc(a.presu.v)}" placeholder="$ por mes" style="width:160px"><button class="btn sm" data-act="admCancelar">Cancelar</button><button class="btn sm primary" data-act="admPresuOk">Guardar</button></div>` : ''}</div>
@@ -426,8 +435,10 @@ export const A = {
     if (a.tab === 'personal') Seg.cargarSeguridad();
     if (a.tab === 'auditoria') Au.cargarAuditoria();
     if (a.tab === 'asistencia') Tj.cargarAsistencia();
+    if (a.tab === 'rapido') Rap.cargarRapido();
+    if (a.tab === 'indicadores' && a.indSub === 'uso') Met.cargarMetricas();
   },
-  ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
+  ...Rap.A, ...Kit.A, ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
   admAsig: b => { const a = T(), xs = a.d.asig.filter(x => x.miembro_id === b.dataset.id); a.asig = { id: b.dataset.id, eq: xs.filter(x => x.equipo_id).map(x => x.equipo_id), ob: xs.filter(x => x.obra_id).map(x => x.obra_id) }; render(); },
   admAsigCancelar: () => { T().asig = null; render(); },
   admAsigGuardar: async () => { const a = T(), s = a.asig; if (await rpc('asignar', { p_miembro: s.id, p_equipos: s.eq, p_obras: s.ob }, s.eq.length || s.ob.length ? 'Asignación guardada.' : 'Sin restricciones: puede usar todos los equipos y obras.')) { a.asig = null; render(); } },
@@ -578,7 +589,7 @@ async function errorFuncion(error) {
 
 export function alEscribir(el, v) {
   const a = T(); if (!a) return false;
-  if (Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
+  if (Kit.alEscribir(el, v) || Rap.alEscribir(el, v) || Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
   if (el.dataset.asig && a.asig) { const k = el.dataset.asig, id = el.dataset.id; a.asig[k] = v ? [...a.asig[k], id] : a.asig[k].filter(x => x !== id); return true; }
   if (el.id === 'adm-busca-eq') { a.buscaEq = v; filtrar(el.dataset.buscar, v); return true; }
   if (el.dataset.fa) { a.f[el.dataset.fa] = v; a.jornadas = null; render(); cargarJornadas().then(render); return true; }

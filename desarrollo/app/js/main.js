@@ -11,13 +11,14 @@ import * as Seg from './seguridad.js';
 import * as Imp from './importar.js';
 import * as Tj from './tarjetero.js';
 import * as Va from './vales.js';
+import * as Ay from './ayuda.js';
 
 const MARK = (n = 26) => `<svg width="${n}" height="${n}" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="5" fill="var(--accent)"/><path d="M7 13.5l4 4 8-9" fill="none" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /* ---------------------------------------------------------------- render */
 let lastKey = '', pendiente = false;
 function claveVista() {
-  return [S.vista, S.m && S.m.id, S.modoOperario, Op.clave(), Adm.clave(), Tal.clave(), !!(S.tj && S.tj.flujo), !!(S.rl && S.rl.res)].join('|');
+  return [S.vista, S.m && S.m.id, S.modoOperario, Op.clave(), Adm.clave(), Tal.clave(), !!(S.tj && S.tj.flujo), !!(S.rl && S.rl.res), S.ayuda && S.ayuda.i].join('|');
 }
 function dibujar() {
   const a = document.activeElement, k = claveVista();
@@ -42,6 +43,7 @@ function vista() {
     case 'mfa': return Seg.vMfa();
     case 'politica': return `<main class="wrap politica"><button class="btn ghost sm" data-act="cerrarPolitica" style="align-self:flex-start">← Volver</button>${politicaHtml()}</main>`;
     default:
+      if (S.ayuda) return vTop() + Ay.vAyuda();
       if (S.m.rol === 'reloj') return vTop() + Tj.vReloj();
       if (S.m.rol === 'personal') return vTop() + Tj.vPersonalObra();
       return vTop() + (S.modoOperario || !esGestor() ? franja() : '') + (S.modoOperario ? Op.vista() : esGestor() ? Adm.vista() : esMecanico() ? Tal.vistaMecanico() : Op.vista());
@@ -65,6 +67,7 @@ function vTop() {
     <div class="who"><b>${esc(nom)}</b><span>${esc(rol)}${S.m ? ' · ' + esc(S.m.empresa.nombre) : ''}</span></div>
     <span class="conn ${estado[0]}" title="${estado[1]}" aria-label="${estado[1]}"></span>
     ${S.m && (esGestor() || esMecanico()) ? `<button class="btn-s" data-act="modo">${S.modoOperario ? (esGestor() ? 'Panel' : 'Taller') : 'Checklist'}</button>` : ''}
+    ${S.m && S.vista === 'app' && Ay.hayAyuda() && !S.ayuda ? '<button class="btn-s ayuda-btn" data-act="ayAbrir" aria-label="Ayuda" title="Ayuda">?</button>' : ''}
     ${S.membresias.length > 1 ? '<button class="btn-s" data-act="cambiarEmpresa">Empresa</button>' : ''}
     <button class="btn-s" data-act="salir">Salir</button>
   </div></header>${ban ? `<div class="banner-band"><div class="banner">${esc(ban)}</div></div>` : ''}`;
@@ -152,7 +155,7 @@ async function entrar(m) {
   // Consentimiento de privacidad (Ley 25.326): sin aceptarlo no se puede usar la app.
   S.tj = null; S.rl = null; S.va = null;
   if (m.rol !== 'reloj' && await privacidadPendiente(m.empresa_id, m.id)) { S.vista = 'privacidad'; S.priv = {}; render(); return; }
-  S.vista = 'app';
+  S.vista = 'app'; S.ayuda = null; Ay.alEntrar();
   // Vuelta desde John Deere después de autorizar (?jd=ok | ?jd=error&msg=...)
   const q = new URLSearchParams(location.search);
   if (q.has('jd')) {
@@ -296,7 +299,7 @@ const FORMS = {
 
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
-  const f = A[b.dataset.act] || Op.A[b.dataset.act] || Adm.A[b.dataset.act] || Tal.A[b.dataset.act] || Tj.A[b.dataset.act] || Va.A[b.dataset.act];
+  const f = A[b.dataset.act] || Op.A[b.dataset.act] || Adm.A[b.dataset.act] || Tal.A[b.dataset.act] || Tj.A[b.dataset.act] || Va.A[b.dataset.act] || Ay.A[b.dataset.act];
   if (f) { e.preventDefault(); f(b, e); }
 });
 document.addEventListener('submit', e => {

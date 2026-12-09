@@ -2,6 +2,7 @@
 import { esc, fFecha, fDur, fNum, dayKey, toast, msgError } from './util.js';
 import { sb } from './datos.js';
 import { S, render } from './estado.js';
+import * as Met from './metricas.js';
 
 const T = () => S.adm;
 const E = () => S.m.empresa_id;
@@ -72,6 +73,11 @@ export function despues() {
 const barraFila = (v, max) => `<span class="minibar"><i style="width:${max ? (100 * v / max).toFixed(0) : 0}%"></i></span>`;
 
 export function vIndicadores() {
+  const a = T(), sub = `<nav class="tabs sub no-print">${[['cumplimiento', 'Cumplimiento'], ['uso', 'Uso de Operapto']].map(([k, l]) => `<button class="tab ${(a.indSub || 'cumplimiento') === k ? 'on' : ''}" data-act="inSub" data-k="${k}">${l}</button>`).join('')}</nav>`;
+  if (a.indSub === 'uso') return sub + Met.vMetricas();
+  return sub + vCumplimiento();
+}
+function vCumplimiento() {
   const a = T(), f = a.ind || { periodo: 'mes', obra: '', ...rango('mes') }, x = f.datos;
   const obras = a.d.obras;
   const filtros = `<section class="card no-print"><div class="filters ind-filtros">
@@ -116,6 +122,7 @@ export function vIndicadores() {
 }
 
 export const A = {
+  inSub: b => { const a = T(); a.indSub = b.dataset.k; if (a.indSub === 'uso') Met.cargarMetricas(); else render(); },
   inImprimir: () => window.print(),
 };
 export function alEscribir(el, v) {

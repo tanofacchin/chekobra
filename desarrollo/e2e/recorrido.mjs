@@ -58,6 +58,8 @@ if (process.env.SERVIR_LOCAL) {
     catch { await r.fulfill({ status: 404, body: 'no encontrado' }); }
   });
 }
+// La ayuda de bienvenida se cierra sola en las pruebas (tiene su propia prueba en e2e/panel.mjs).
+if (!process.env.CON_AYUDA) await ctx.addInitScript(() => { new MutationObserver(() => { const b = document.querySelector('[data-act="ayFin"]'); if (b) b.click(); }).observe(document, { childList: true, subtree: true }); });
 const p = await ctx.newPage(); const errores = [];
 p.on('pageerror', e => errores.push(e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 3).join(' ').trim()));
 p.on('console', m => { if (m.type() === 'error' && !/the server responded with a status of 4\d\d|tile\.openstreetmap|ERR_/.test(m.text())) errores.push(m.text()); });
@@ -97,7 +99,7 @@ try {
   // ---------- la dueña crea la empresa (la verificación en dos pasos es opcional)
   await duena();
   await p.waitForSelector('#o-nom'); await p.fill('#o-nom', 'Prueba automática'); await p.fill('#o-slug', slug); await p.fill('#o-mi', 'Dueña Prueba'); await p.click('button[type="submit"]');
-  await p.waitForSelector('#priv-ok'); await p.check('#priv-ok'); await p.click('[data-act="aceptarPrivacidad"]'); await ver('Primeros pasos');
+  await p.waitForSelector('#priv-ok'); await p.check('#priv-ok'); await p.click('[data-act="aceptarPrivacidad"]'); await ver('Puesta en marcha');
   await ver('Tu cuenta no tiene verificación en dos pasos');
   paso('alta de empresa; se recomienda la verificación sin obligarla');
 

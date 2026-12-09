@@ -40,6 +40,8 @@ if (process.env.SERVIR_LOCAL) {
     catch { await r.fulfill({ status: 404, body: 'no encontrado' }); }
   });
 }
+// La ayuda de bienvenida se cierra sola en las pruebas (tiene su propia prueba en e2e/panel.mjs).
+if (!process.env.CON_AYUDA) await ctx.addInitScript(() => { new MutationObserver(() => { const b = document.querySelector('[data-act="ayFin"]'); if (b) b.click(); }).observe(document, { childList: true, subtree: true }); });
 const p = await ctx.newPage(); const errores = [];
 p.on('pageerror', e => errores.push(e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 3).join(' ').trim()));
 p.on('console', m => { if (m.type() === 'error' && !/the server responded with a status of 4\d\d|tile\.openstreetmap|ERR_/.test(m.text())) errores.push(m.text()); });
@@ -53,7 +55,7 @@ try {
   duenaId = (await api('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email: correo, password: clave, email_confirm: true }) })).id;
   await p.click('[data-act="modoLogin"][data-m="correo"]'); await p.fill('#l-mail', correo); await p.fill('#l-pass', clave); await p.click('button[type="submit"]');
   await p.waitForSelector('#o-nom'); await p.fill('#o-nom', 'Prueba importar'); await p.fill('#o-slug', slug); await p.fill('#o-mi', 'Dueña Prueba'); await p.click('button[type="submit"]');
-  await p.waitForSelector('#priv-ok'); await p.check('#priv-ok'); await p.click('[data-act="aceptarPrivacidad"]'); await ver('Primeros pasos');
+  await p.waitForSelector('#priv-ok'); await p.check('#priv-ok'); await p.click('[data-act="aceptarPrivacidad"]'); await ver('Puesta en marcha');
   await tab('personal'); await p.click('[data-act="impAbrir"]');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act="impModelo"]')]);
   const modelo = DIR + 'operapto-planilla-para-importar.xlsx'; await dl.saveAs(modelo);

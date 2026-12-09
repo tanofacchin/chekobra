@@ -1137,4 +1137,16 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
 do $$ begin if exists (select 1 from public.vales_combustible) or exists (select 1 from public.ajustes_combustible) then raise exception 'FALLÓ: B ve vales de A'; end if; end $$;
 reset role;
 
+-- ===== Métricas de uso (solo supervisión)
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select pg_temp.afirmar(jsonb_array_length(r->'semanas') = 8 and (select sum((x->>'cargas')::int) from jsonb_array_elements(r->'semanas') x) >= 3
+  and (r->>'personal')::int >= 3 and jsonb_typeof(r->'inactivos') = 'array', 'métricas de uso ' || left(r::text, 300))
+  from (select public.metricas_uso((select v from ctx where k = 'A')) as r) x;
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.esperar_error(format($$select public.metricas_uso(%L)$$, (select v from ctx where k = 'A')), 'No tenés permiso');
+reset role;
+
 \echo TODAS LAS PRUEBAS PASARON
