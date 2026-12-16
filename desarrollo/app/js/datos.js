@@ -53,12 +53,23 @@ export async function misMembresias(uid) {
   return data;
 }
 
+// Máquinas alquiladas: 'activos' (las que la empresa tiene alquiladas hoy) y 'todos' (alquiladas o propias alquiladas a otros, también terminadas).
+export async function idsAlquiler(empresa) {
+  const k = 'co_alq_' + empresa, { data, error } = await sb.rpc('ids_alquiler', { p_empresa: empresa });
+  if (error) return ls.get(k, { activos: [], todos: [] });
+  ls.set(k, data); return data;
+}
+// Filtro por empresa que también incluye los registros de esas máquinas hechos por la otra empresa del alquiler
+// (las reglas de la base dejan ver solo lo que corresponde: la dueña, todo lo de su máquina; el cliente, lo del período alquilado).
+export const deEmpresaOAlquiler = (q, empresa, ids, col = 'equipo_id') => ids && ids.length ? q.or(`empresa_id.eq.${empresa},${col}.in.(${ids.join(',')})`) : q.eq('empresa_id', empresa);
+
 // Datos que el operario necesita para trabajar. Se guardan en el teléfono para usarlos sin señal.
 export async function cargarOperario(empresa, miembroId) {
   const k = 'co_op_' + empresa;
   try {
+    const alq = await idsAlquiler(empresa);
     const [eq, ob, pl, uso, js, dc, as, tq] = await Promise.all([
-      sb.from('equipos').select('*').eq('empresa_id', empresa).eq('activo', true).order('codigo'),
+      deEmpresaOAlquiler(sb.from('equipos').select('*'), empresa, alq.activos, 'id').eq('activo', true).order('codigo'),
       sb.from('obras').select('id, nombre').eq('empresa_id', empresa).eq('activa', true).order('nombre'),
       sb.from('plantillas').select('id, empresa_id, clave, nombre, medidor, version, secciones').eq('activa', true),
       sb.rpc('equipos_en_uso', { p_empresa: empresa }),

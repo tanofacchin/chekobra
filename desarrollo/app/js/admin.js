@@ -1,6 +1,6 @@
 // Panel de supervisión y administración.
 import { esc, fFecha, fHora, fDur, fNum, unidad, fechaLarga, mapsUrl, dayKey, RES, toast, msgError, descargar, normal, filtrar } from './util.js';
-import { sb, vigentes } from './datos.js';
+import { sb, vigentes, idsAlquiler, deEmpresaOAlquiler } from './datos.js';
 import { S, render, esAdmin } from './estado.js';
 import * as Ed from './editor.js';
 import { vEtiquetas } from './etiquetas.js';
@@ -23,6 +23,7 @@ import * as Tj from './tarjetero.js';
 import * as Rap from './rapido.js';
 import * as Met from './metricas.js';
 import * as Kit from './kit.js';
+import * as Alq from './alquileres.js';
 
 const T = () => S.adm;
 export function reiniciar() {
@@ -44,14 +45,15 @@ export async function cargar() {
   try {
     const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
     const desde30 = new Date(); desde30.setDate(desde30.getDate() - 29);
-    const [eq, mi, ob, pl, fa, ab, jh, tc, tu, ta, co, no, sv, dc, cb, ot, fr, asg, tq, ar, cp, lf, mp, co2, vp] = await Promise.all([
+    const alq = a.alq = await idsAlquiler(E());
+    const [eq, mi, ob, pl, fa, ab, jh, tc, tu, ta, co, no, sv, dc, cb, ot, fr, asg, tq, ar, cp, lf, mp, co2, vp, al, alE] = await Promise.all([
       sb.from('equipos').select('*').eq('empresa_id', E()).order('codigo'),
       sb.from('miembros').select('id, nombre, legajo, rol, activo, user_id, intentos_fallidos, bloqueado_en, recibir_avisos').eq('empresa_id', E()).order('nombre'),
       sb.from('obras').select('*').eq('empresa_id', E()).order('nombre'),
       sb.from('plantillas').select('id, empresa_id, clave, nombre, medidor, version, rubro').eq('activa', true),
-      sb.from('fallas').select('*, equipo:equipos(codigo, nombre), jornada:jornadas(inicio, operario:miembros(nombre))').eq('empresa_id', E()).eq('estado', 'abierta').order('creada_en', { ascending: false }),
-      sb.from('jornadas').select('id, inicio, equipo_id, resultado, operario:miembros(nombre), obra:obras(nombre)').eq('empresa_id', E()).eq('estado', 'abierta'),
-      sb.from('jornadas').select('id, inicio, equipo_id, resultado, rapido, dur_checklist_s, operario:miembros(nombre)').eq('empresa_id', E()).gte('inicio', hoy.toISOString()),
+      deEmpresaOAlquiler(sb.from('fallas').select('*, equipo:equipos(codigo, nombre, empresa_id), jornada:jornadas(inicio, empresa_id, operario:miembros(nombre))'), E(), alq.todos).eq('estado', 'abierta').order('creada_en', { ascending: false }),
+      deEmpresaOAlquiler(sb.from('jornadas').select('id, inicio, equipo_id, empresa_id, resultado, operario:miembros(nombre), obra:obras(nombre), equipo:equipos(codigo)'), E(), alq.todos).eq('estado', 'abierta'),
+      deEmpresaOAlquiler(sb.from('jornadas').select('id, inicio, equipo_id, empresa_id, resultado, rapido, dur_checklist_s, operario:miembros(nombre)'), E(), alq.todos).gte('inicio', hoy.toISOString()),
       sb.from('telemetria_conexiones').select('*').eq('empresa_id', E()),
       sb.rpc('telemetria_ultimas', { p_empresa: E() }),
       sb.rpc('alertas_telemetria', { p_empresa: E() }),
@@ -70,12 +72,14 @@ export async function cargar() {
       sb.from('marcaciones').select('id', { count: 'exact', head: true }).eq('empresa_id', E()).eq('autorizacion', 'pendiente').is('anulada_en', null),
       sb.from('cargas_combustible').select('id', { count: 'exact', head: true }).eq('empresa_id', E()).eq('control', 'observada'),
       sb.from('vales_combustible').select('id', { count: 'exact', head: true }).eq('empresa_id', E()).eq('estado', 'pedido'),
+      sb.from('alquileres').select('*, equipo:equipos(codigo, nombre, medidor, estado, motivo_bloqueo)').or(`empresa_duena.eq.${E()},empresa_cliente.eq.${E()}`).order('creado_en', { ascending: false }).limit(100),
+      alq.activos.length ? sb.from('equipos').select('*').in('id', alq.activos).order('codigo') : Promise.resolve({ data: [] }),
     ]);
     for (const r of [eq, mi, ob, pl, fa, ab, jh, tc, tu, ta, co, no, sv, dc, cb, ot, fr, asg]) if (r.error) throw r.error;
     a.d = { equipos: eq.data, miembros: mi.data, obras: ob.data, plantillas: vigentes(pl.data, E()), fallas: fa.data, abiertas: ab.data, hoy: jh.data,
       jd: tc.data.find(c => c.proveedor === 'john_deere') || null, cat: tc.data.find(c => c.proveedor === 'caterpillar') || null, tele: Object.fromEntries(tu.data.map(l => [l.equipo_id, l])), alertasTele: ta.data,
       consent: Object.fromEntries(co.data.map(c => [c.miembro_id, c.aceptado_en])), avisos: no.data, services: sv.data, docs: dc.data, combustible: cb.data, ordenes: ot.data, repetidas: fr.data, asig: asg.data, tanques: tq.error ? [] : tq.data, articulos: ar.error ? [] : ar.data,
-      costoPersonal: Object.fromEntries((cp.data || []).map(x => [x.miembro_id, x.costo_hora])), lecturas: lf.error ? [] : lf.data, marcasPendientes: mp.count || 0, cargasObservadas: co2.count || 0, valesPedidos: vp.count || 0 };
+      costoPersonal: Object.fromEntries((cp.data || []).map(x => [x.miembro_id, x.costo_hora])), lecturas: lf.error ? [] : lf.data, marcasPendientes: mp.count || 0, cargasObservadas: co2.count || 0, valesPedidos: vp.count || 0, alquileres: al.error ? [] : al.data, alquiladas: alE.data || [] };
     if (a.tab === 'mantenimiento' && !a.mt) Mt.cargarMant();
     if (a.tab === 'indicadores' && !(a.ind && a.ind.datos)) Ind.cargarIndicadores();
     if (a.tab === 'rapido') Rap.cargarRapido();
@@ -107,8 +111,9 @@ async function presupuestosDelMes() {
 }
 async function cargarJornadas() {
   const a = T(), f = a.f;
-  let q = sb.from('jornadas').select('id, inicio, fin, estado, resultado, med_ini, med_fin, uso, n_fallas, n_criticas, n_alertas, rapido, dur_checklist_s, lectura_estado, lat, lng, precision_m, ubic_ref, litros, novedades, equipo:equipos(id, codigo, nombre, medidor, plantilla_clave), operario:miembros(id, nombre, legajo), obra:obras(nombre), fallas(texto, nota, critica, estado)')
-    .eq('empresa_id', E()).order('inicio', { ascending: false }).limit(1000);
+  let q = sb.from('jornadas').select('id, inicio, fin, estado, resultado, med_ini, med_fin, uso, n_fallas, n_criticas, n_alertas, rapido, dur_checklist_s, lectura_estado, lat, lng, precision_m, ubic_ref, litros, novedades, equipo:equipos(id, codigo, nombre, medidor, plantilla_clave, empresa_id), empresa_id, operario:miembros(id, nombre, legajo), obra:obras(nombre), fallas(texto, nota, critica, estado)')
+    .order('inicio', { ascending: false }).limit(1000);
+  q = deEmpresaOAlquiler(q, E(), (a.alq || {}).todos);
   if (f.desde) q = q.gte('inicio', new Date(f.desde + 'T00:00:00').toISOString());
   if (f.hasta) q = q.lt('inicio', new Date(new Date(f.hasta + 'T00:00:00').getTime() + 864e5).toISOString());
   if (f.equipo) q = q.eq('equipo_id', f.equipo);
@@ -179,14 +184,15 @@ export function listaAtencion() {
   const d = T().d, activos = d.equipos.filter(e => e.activo);
   const bloq = activos.filter(e => e.estado === 'bloqueado');
   const att = [];
-  bloq.forEach(e => att.push(['bad', `${e.codigo} bloqueado`, `${e.motivo_bloqueo || 'Falla crítica'} · desde ${e.bloqueado_en ? fFecha(e.bloqueado_en) + ' ' + fHora(e.bloqueado_en) : '—'}`, `<button class="btn sm" data-act="admTab" data-k="equipos">Liberar</button>`]));
+  bloq.forEach(e => att.push(['bad', `${e.codigo} bloqueado${(al => al ? ` · alquilada a ${al.nombre_cliente}` : '')(Alq.alquilerDe(e.id))}`, `${e.motivo_bloqueo || 'Falla crítica'} · desde ${e.bloqueado_en ? fFecha(e.bloqueado_en) + ' ' + fHora(e.bloqueado_en) : '—'}`, `<button class="btn sm" data-act="admTab" data-k="equipos">Liberar</button>`]));
   d.fallas.filter(f => !f.critica).sort((a, b) => b.grave - a.grave).slice(0, 8).forEach(f => att.push([f.grave ? 'bad' : 'warn', `${f.grave ? 'Advertencia · ' : ''}${f.equipo.codigo} · ${f.texto}`, `${f.nota} · ${f.jornada && f.jornada.operario ? f.jornada.operario.nombre + ' · ' : ''}${fFecha(f.creada_en)}`, `<button class="btn sm" data-act="admTab" data-k="fallas">Ver</button>`]));
-  d.hoy.filter(j => j.rapido).forEach(j => { const e = activos.find(x => x.id === j.equipo_id); att.push(['warn', `Checklist muy rápido · ${e ? e.codigo : ''}`, `${j.operario.nombre} lo completó en ${fDur(j.dur_checklist_s)}`, `<button class="btn sm" data-act="admVer" data-id="${j.id}">Ver</button>`]); });
-  d.abiertas.filter(j => Date.now() - new Date(j.inicio) > 14 * 36e5).forEach(j => { const e = activos.find(x => x.id === j.equipo_id); att.push(['warn', `Jornada sin cerrar · ${e ? e.codigo : ''}`, `${j.operario.nombre} · desde ${fFecha(j.inicio)} ${fHora(j.inicio)}`, `<button class="btn sm" data-act="admVer" data-id="${j.id}">Ver</button>`]); });
+  d.hoy.filter(j => j.rapido).forEach(j => { const e = activos.find(x => x.id === j.equipo_id); att.push(['warn', `Checklist muy rápido · ${e ? e.codigo : ''}`, `${(j.operario || {}).nombre} lo completó en ${fDur(j.dur_checklist_s)}`, `<button class="btn sm" data-act="admVer" data-id="${j.id}">Ver</button>`]); });
+  d.abiertas.filter(j => Date.now() - new Date(j.inicio) > 14 * 36e5).forEach(j => { const e = activos.find(x => x.id === j.equipo_id); att.push(['warn', `Jornada sin cerrar · ${e ? e.codigo : ''}`, `${(j.operario || {}).nombre} · desde ${fFecha(j.inicio)} ${fHora(j.inicio)}`, `<button class="btn sm" data-act="admVer" data-id="${j.id}">Ver</button>`]); });
   const TIT = { horometro: 'Horómetro distinto al de la máquina', lejos: 'Checklist lejos de la máquina', sin_checklist: 'Máquina usada sin checklist' };
   d.alertasTele.forEach(x => { const e = d.equipos.find(q => q.id === x.equipo_id); att.push([x.tipo === 'sin_checklist' ? 'bad' : 'warn', `${TIT[x.tipo]} · ${e ? e.codigo : ''}`, `${x.detalle} · ${fFecha(x.fecha + 'T12:00:00')} · dato de telemetría`, x.jornada_id ? `<button class="btn sm" data-act="admVer" data-id="${x.jornada_id}">Ver</button>` : '']); });
   Tal.alertasTaller(d.ordenes).forEach(x => att.push(x));
   d.repetidas.forEach(r => att.push(['warn', `Falla repetida · ${r.codigo}`, `${r.texto} · ${textoRepetida(r)}`, `<button class="btn sm" data-act="equipoFicha" data-id="${r.equipo_id}">Historial</button>`]));
+  Alq.alertas().forEach(x => att.push(x));
   if (d.cargasObservadas) att.push(['warn', `${d.cargasObservadas} carga${d.cargasObservadas === 1 ? '' : 's'} de combustible observada${d.cargasObservadas === 1 ? '' : 's'}`, 'No pasaron los controles (vale, cupo, consumo, precio). Aprobalas o marcalas como irregulares.', '<button class="btn sm" data-act="vaIrPanel">Revisar</button>']);
   if (d.valesPedidos) att.push(['warn', `${d.valesPedidos} pedido${d.valesPedidos === 1 ? '' : 's'} de vale de combustible`, 'Pasan el cupo o el equipo ya tiene otro vale abierto.', '<button class="btn sm" data-act="vaIrPanel">Ver</button>']);
   if (d.marcasPendientes) att.push(['bad', `${d.marcasPendientes} marcación${d.marcasPendientes === 1 ? '' : 'es'} fuera de las ubicaciones permitidas`, 'No suman horas hasta que las autorice el dueño o un supervisor.', '<button class="btn sm" data-act="asIrAutorizar">Autorizar</button>']);
@@ -217,7 +223,7 @@ function vResumen() {
     <div class="cols">
       <section class="card"><h2>Requiere atención</h2>${att.length ? `<div>${att.map(([s, t, x, b]) => `<div class="att"><span class="sev ${s}"></span><div><div class="t">${esc(t)}</div><div class="s">${esc(x)}</div></div>${b}</div>`).join('')}</div>` : '<div class="empty">Nada pendiente. Todos los equipos están en orden.</div>'}</section>
       <div class="stack">
-        <section class="card"><h2>En obra ahora</h2>${d.abiertas.length ? `<div>${d.abiertas.map(j => { const e = d.equipos.find(x => x.id === j.equipo_id); return `<button class="li" data-act="admVer" data-id="${j.id}"><span class="t">${esc(e ? e.codigo : '')} · ${esc(j.operario.nombre)}</span>${chipRes(j.resultado)}<span class="s">${esc(j.obra ? j.obra.nombre : '')} · desde ${fHora(j.inicio)} h</span></button>`; }).join('')}</div>` : '<p class="muted">Ningún equipo con jornada abierta.</p>'}</section>
+        <section class="card"><h2>En obra ahora</h2>${d.abiertas.length ? `<div>${d.abiertas.map(j => { const e = d.equipos.find(x => x.id === j.equipo_id) || j.equipo; return `<button class="li" data-act="admVer" data-id="${j.id}"><span class="t">${esc(e ? e.codigo : '')} · ${esc((j.operario || {}).nombre)}${Alq.chipOtra(j.equipo_id, j.empresa_id)}</span>${chipRes(j.resultado)}<span class="s">${esc(j.obra ? j.obra.nombre : '')} · desde ${fHora(j.inicio)} h</span></button>`; }).join('')}</div>` : '<p class="muted">Ningún equipo con jornada abierta.</p>'}</section>
         ${vAvisos()}
         <section class="card flat"><h3>Sin checklist hoy (${sinCheck.length})</h3><p class="small">${sinCheck.length ? sinCheck.map(e => `<span class="eqcode">${esc(e.codigo)}</span>`).join(' ') : 'Todos los equipos operativos ya tienen checklist.'}</p></section>
       </div></div>`;
@@ -238,7 +244,7 @@ function vJornadas() {
     ${!rows ? '' : rows.length ? `<div class="list">${rows.map(j => `<button class="jrow" data-act="admVer" data-id="${j.id}">
       <span class="d">${fFecha(j.inicio)}<br>${fHora(j.inicio)}${j.fin ? '–' + fHora(j.fin) : ''}</span>
       <span><span class="t" style="display:block">${esc(j.equipo.codigo)} · ${esc(j.equipo.nombre)}</span><span class="s" style="display:block">${esc(j.obra ? j.obra.nombre : '—')}</span></span>
-      <span class="t">${esc(j.operario.nombre)}</span>
+      <span class="t">${esc((j.operario || {}).nombre)}${Alq.chipOtra(j.equipo.id, j.empresa_id)}</span>
       <span class="s">${j.n_fallas ? `${j.n_fallas} falla${j.n_fallas > 1 ? 's' : ''}${j.n_criticas ? ` (${j.n_criticas} crít.)` : ''}` : 'Sin fallas'} · ${j.estado === 'abierta' ? 'en curso' : j.estado === 'cerrada' ? 'cerrada' : 'rechazada'}</span>
       <span class="flags">${j.lectura_estado === 'diferente' ? '<span class="chip bad">Medidor ≠ foto</span>' : ''}${j.n_alertas ? '<span class="chip bad">Advertencia</span>' : ''}${j.rapido ? '<span class="chip warn">Rápido</span>' : ''}${chipRes(j.resultado)}</span></button>`).join('')}</div>`
       : '<div class="empty">No hay jornadas con estos filtros.</div>'}`;
@@ -267,7 +273,7 @@ function vEquipos() {
   const rows = d.equipos.map(e => {
     const pl = d.plantillas[e.plantilla_clave], ot = d.ordenes.find(o => o.equipo_id === e.id);
     const dq = normal([e.codigo, e.nombre, e.patente, e.serie, pl && pl.nombre].filter(Boolean).join(' '));
-    return `<div class="eqrow" data-q="${esc(dq)}" ${qEq && !dq.includes(qEq) ? 'hidden' : ''}><span class="eqcode">${esc(e.codigo)}</span><div><b>${esc(e.nombre)}</b> ${chipEquipo(e)}${e.activo ? '' : ' <span class="chip">Dado de baja</span>'}
+    return `<div class="eqrow" data-q="${esc(dq)}" ${qEq && !dq.includes(qEq) ? 'hidden' : ''}><span class="eqcode">${esc(e.codigo)}</span><div><b>${esc(e.nombre)}</b> ${chipEquipo(e)}${(al => al ? ` <span class="chip plain">Alquilada a ${esc(al.nombre_cliente)}</span>` : '')(Alq.alquilerDe(e.id))}${e.activo ? '' : ' <span class="chip">Dado de baja</span>'}
       <div class="small muted">${esc(pl ? pl.nombre : e.plantilla_clave)}${e.serie ? ' · Serie ' + esc(e.serie) : ''}${e.patente ? ' · ' + esc(e.patente) : ''} · <span class="num">${fNum(e.ultimo_medidor)} ${unidad(e.medidor)}</span></div>
       ${d.tele[e.id] ? lineaTele(d.tele[e.id], e) : ''}
       ${e.estado === 'bloqueado' ? `<div class="small" style="color:var(--bad);font-weight:600">Motivo: ${esc(e.motivo_bloqueo || '')}</div>` : ''}
@@ -288,7 +294,7 @@ function vEquipos() {
       <label class="f">Patente <small>Si tiene</small><input class="inp" id="ne-pat" data-ne="patente" value="${esc(n.patente)}"></label>
       <label class="f">${(d.plantillas[n.plantilla] || {}).medidor === 'km' ? 'Odómetro actual (km)' : 'Horómetro actual (h)'}<input class="inp num" id="ne-med" type="number" inputmode="decimal" data-ne="med" value="${esc(n.med)}"></label></div>
       ${n.err ? `<p class="err">${esc(n.err)}</p>` : ''}<div class="row"><button class="btn sm" data-act="admEqCancelar">Cancelar</button><button class="btn sm primary" data-act="admEqGuardar">Guardar equipo</button></div></section>` : '';
-  return `${vJd()}${Cat.vCat()}${form}<section class="card"><div class="row" style="justify-content:space-between"><h2>Flota (${d.equipos.length})</h2><div class="row">${d.equipos.length ? '<button class="btn sm" data-act="etqTodas">Etiquetas QR</button>' : ''}${n ? '' : '<button class="btn sm dark" data-act="admEqNuevo">Agregar equipo</button>'}</div></div>
+  return `${Alq.vAlquileres()}${vJd()}${Cat.vCat()}${form}<section class="card"><div class="row" style="justify-content:space-between"><h2>Flota (${d.equipos.length})</h2><div class="row">${d.equipos.length ? '<button class="btn sm" data-act="etqTodas">Etiquetas QR</button>' : ''}${n ? '' : '<button class="btn sm dark" data-act="admEqNuevo">Agregar equipo</button>'}</div></div>
     ${d.equipos.length > 8 ? `<input class="inp" id="adm-busca-eq" type="search" data-buscar=".eqrow[data-q]" placeholder="Buscar por código, nombre, patente o serie" value="${esc(a.buscaEq || '')}" autocomplete="off"><p class="muted small" data-sin-resultados hidden>Ningún equipo coincide con la búsqueda.</p>` : ''}
     ${d.equipos.length ? `<div>${rows}</div>` : '<div class="empty">Todavía no hay equipos. Agregá el primero.</div>'}</section>`;
 }
@@ -386,7 +392,7 @@ function vDetalle() {
   const all = j.plantilla.secciones.map(s => s.items.map(i => { const r = j.respuestas[i.id] || {}; return `<div><span>${i.critico ? '<span class="crit">C</span>' : ''}${esc(i.texto)}</span><span class="chip ${r.v === 'ok' ? 'ok' : r.v === 'falla' ? 'bad' : 'plain'}">${r.v === 'ok' ? 'Bien' : r.v === 'falla' ? 'Falla' : r.v === 'na' ? 'N/A' : '—'}</span></div>`; }).join('')).join('');
   return `<section class="card"><div class="row" style="justify-content:space-between"><div><p class="eyebrow">${fFecha(j.inicio)} · ${fHora(j.inicio)} h</p><h1>${esc(j.equipo.codigo)} · ${esc(j.equipo.nombre)}</h1></div><div class="row">${chipRes(j.resultado)}<button class="btn sm ghost no-print" data-act="jornadaImprimir">Imprimir / PDF</button></div></div>
     ${flags ? `<div class="row">${flags}</div>` : ''}
-    <dl class="kv"><dt>Operario</dt><dd>${esc(j.operario.nombre)}${j.operario.legajo ? ' · legajo ' + esc(j.operario.legajo) : ''}</dd><dt>Obra</dt><dd>${esc(j.obra ? j.obra.nombre : '—')}</dd>
+    <dl class="kv"><dt>Operario</dt><dd>${esc((j.operario || {}).nombre)}${(j.operario || {}).legajo ? ' · legajo ' + esc((j.operario || {}).legajo) : ''}</dd><dt>Obra</dt><dd>${esc(j.obra ? j.obra.nombre : '—')}</dd>
       <dt>Plantilla</dt><dd>${esc(j.plantilla.nombre)} v${j.plantilla.version} · ${j.total_items} puntos</dd>
       <dt>Checklist</dt><dd>${fDur(j.dur_checklist_s)}${j.motivo_rapido ? ` · "${esc(j.motivo_rapido)}"` : ''}</dd>
       <dt>Estado</dt><dd>${j.estado === 'abierta' ? 'Jornada en curso' : j.estado === 'cerrada' ? `Cerrada ${fHora(j.fin)} h` : 'Rechazada: equipo bloqueado'}</dd>
@@ -438,7 +444,7 @@ export const A = {
     if (a.tab === 'rapido') Rap.cargarRapido();
     if (a.tab === 'indicadores' && a.indSub === 'uso') Met.cargarMetricas();
   },
-  ...Rap.A, ...Kit.A, ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
+  ...Rap.A, ...Kit.A, ...Alq.A, ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
   admAsig: b => { const a = T(), xs = a.d.asig.filter(x => x.miembro_id === b.dataset.id); a.asig = { id: b.dataset.id, eq: xs.filter(x => x.equipo_id).map(x => x.equipo_id), ob: xs.filter(x => x.obra_id).map(x => x.obra_id) }; render(); },
   admAsigCancelar: () => { T().asig = null; render(); },
   admAsigGuardar: async () => { const a = T(), s = a.asig; if (await rpc('asignar', { p_miembro: s.id, p_equipos: s.eq, p_obras: s.ob }, s.eq.length || s.ob.length ? 'Asignación guardada.' : 'Sin restricciones: puede usar todos los equipos y obras.')) { a.asig = null; render(); } },
@@ -589,7 +595,7 @@ async function errorFuncion(error) {
 
 export function alEscribir(el, v) {
   const a = T(); if (!a) return false;
-  if (Kit.alEscribir(el, v) || Rap.alEscribir(el, v) || Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
+  if (Alq.alEscribir(el, v) || Kit.alEscribir(el, v) || Rap.alEscribir(el, v) || Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
   if (el.dataset.asig && a.asig) { const k = el.dataset.asig, id = el.dataset.id; a.asig[k] = v ? [...a.asig[k], id] : a.asig[k].filter(x => x !== id); return true; }
   if (el.id === 'adm-busca-eq') { a.buscaEq = v; filtrar(el.dataset.buscar, v); return true; }
   if (el.dataset.fa) { a.f[el.dataset.fa] = v; a.jornadas = null; render(); cargarJornadas().then(render); return true; }

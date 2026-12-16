@@ -401,7 +401,7 @@ do $$ begin
   if exists (select 1 from public.cargas_combustible) or exists (select 1 from public.consumo_combustible((select v from ctx where k = 'A'), current_date - 30, current_date))
      or exists (select 1 from public.tramos_combustible((select v from ctx where k = 'A'))) then raise exception 'FALLÓ: B ve combustible de A'; end if;
 end $$;
-select pg_temp.esperar_error($$select public.registrar_carga(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', (select v from ctx where k = 'eqA'), 'litros', 10))$$, 'No pertenecés');
+select pg_temp.esperar_error($$select public.registrar_carga(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', (select v from ctx where k = 'eqA'), 'litros', 10))$$, 'no es de tu empresa');
 reset role;
 
 -- ===== Checklist v2: controles semanales, fotos obligatorias, foto del horómetro, advertencia roja
@@ -1147,6 +1147,106 @@ reset role;
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
 select pg_temp.esperar_error(format($$select public.metricas_uso(%L)$$, (select v from ctx where k = 'A')), 'No tenés permiso');
+reset role;
+
+-- ===== Alquiler de máquinas entre empresas (A alquila AL-01 a C)
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c1', 'dueno-c@ejemplo.com'), ('00000000-0000-0000-0000-0000000000b2', 'operario-b@ejemplo.com'), ('00000000-0000-0000-0000-0000000000a8', 'operario4-a@ejemplo.com');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+insert into ctx values ('C', public.crear_empresa('Grúas C', 'gruas-c', 'construccion', 'Dueno C'));
+reset role;
+insert into public.miembros (empresa_id, user_id, nombre, legajo, rol) select v, '00000000-0000-0000-0000-0000000000b2', 'Operario B', 'B1', 'operario' from ctx where k = 'C';
+insert into public.miembros (empresa_id, user_id, nombre, legajo, rol) select v, '00000000-0000-0000-0000-0000000000a8', 'Operario A4', 'A4', 'operario' from ctx where k = 'A';
+insert into public.consentimientos (empresa_id, miembro_id, version) select empresa_id, id, public.version_privacidad() from public.miembros where legajo in ('B1', 'A4');
+insert into public.equipos (empresa_id, codigo, nombre, plantilla_clave, ultimo_medidor) select v, 'AL-01', 'Excavadora para alquilar', 'excavadora', 500 from ctx where k = 'A' returning id \gset al_
+insert into public.obras (empresa_id, nombre) select v, 'Mina Norte' from ctx where k = 'C' returning id \gset obB_
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.esperar_error(format($$select public.ofrecer_alquiler(jsonb_build_object('equipo_id', %L, 'empresa_codigo', 'constructora-a'))$$, :'al_id'), 'propia empresa');
+select pg_temp.esperar_error(format($$select public.ofrecer_alquiler(jsonb_build_object('equipo_id', %L, 'empresa_codigo', 'no-existe'))$$, :'al_id'), 'No hay ninguna empresa');
+select public.ofrecer_alquiler(jsonb_build_object('equipo_id', :'al_id', 'empresa_codigo', 'gruas-c', 'tarifa_hora', 50000, 'con_operador', true)) as alq \gset
+select pg_temp.esperar_error(format($$select public.ofrecer_alquiler(jsonb_build_object('equipo_id', %L, 'empresa_codigo', 'gruas-c'))$$, :'al_id'), 'ya tiene un alquiler');
+reset role;
+-- antes de aceptar, el operario de B no ve la máquina
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select pg_temp.afirmar(not exists (select 1 from public.equipos where codigo = 'AL-01'), 'B no ve la máquina antes de aceptar');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.afirmar((select nombre_duena from public.alquileres where id = :'alq') = 'Constructora A', 'C ve la oferta');
+select public.responder_alquiler(:'alq', true);
+reset role;
+-- el operario de B hace el checklist con una falla crítica: la máquina de A queda bloqueada; la jornada es de B
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select (select empresa_id::text from public.miembros where user_id = auth.uid()) || '/' || auth.uid()::text || '/' as prefb \gset
+select pg_temp.afirmar(exists (select 1 from public.equipos where codigo = 'AL-01') and (select (r->'activos') ? :'al_id' from (select public.ids_alquiler((select v from ctx where k = 'C')) r) x), 'B ve la máquina alquilada');
+select public.enviar_checklist(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', :'al_id', 'obra_id', :'obB_id', 'med_ini', 500, 'lat', -24.1, 'lng', -65.3,
+  'selfie_path', :'prefb' || 's.jpg', 'firma_path', :'prefb' || 'f.png', 'medidor_foto_path', pg_temp.foto_medidor(), 'declaracion', true, 'dur_checklist_s', 300,
+  'respuestas', pg_temp.respuestas('excavadora', '{"cabina.1": {"v": "falla", "nota": "Cinturón roto"}}'))) as jb \gset
+select pg_temp.afirmar((:'jb'::jsonb)->>'resultado' = 'no_apto' and (select empresa_id from public.jornadas where id = ((:'jb'::jsonb)->>'jornada_id')::uuid) = (select v from ctx where k = 'C'), 'checklist de B en la máquina de A');
+select pg_temp.afirmar(not exists (select 1 from public.jornadas where equipo_id <> :'al_id' and empresa_id = (select v from ctx where k = 'A')), 'B no ve las jornadas de A');
+reset role;
+select pg_temp.afirmar((select estado from public.equipos where id = :'al_id') = 'bloqueado', 'la máquina de A quedó bloqueada');
+select pg_temp.afirmar((select count(*) from public.notificaciones where equipo_id = :'al_id' and tipo = 'equipo_bloqueado') = 2, 'el aviso de bloqueo le llega a las dos empresas');
+-- la dueña ve todo lo de su máquina: jornada, falla, quién la operó y la foto
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.afirmar((select count(*) from public.jornadas where equipo_id = :'al_id') = 1 and (select count(*) from public.fallas where equipo_id = :'al_id' and critica) = 1
+  and exists (select 1 from public.miembros where nombre = 'Operario B') and public.foto_por_alquiler(:'prefb' || 's.jpg')
+  and not exists (select 1 from public.miembros where nombre = 'Dueno C'), 'la dueña ve lo de su máquina y nada más de B');
+reset role;
+-- B no puede liberarla hasta que la dueña lo permita
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.esperar_error(format($$select public.liberar_equipo(%L, 'Se cambió el cinturón')$$, :'al_id'), 'no te permitió');
+select pg_temp.esperar_error(format($$select public.permiso_liberar_alquiler(%L, true)$$, :'alq'), 'Solo la empresa dueña');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select public.permiso_liberar_alquiler(:'alq', true);
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select public.liberar_equipo(:'al_id', 'Se cambió el cinturón');
+reset role;
+select pg_temp.afirmar((select estado from public.equipos where id = :'al_id') = 'operativo', 'B la liberó con permiso');
+-- con operador: el operario de A la usa y B lo ve; después la usa B y su costo va con la tarifa del alquiler
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a8';
+select (select empresa_id::text from public.miembros where user_id = auth.uid()) || '/' || auth.uid()::text || '/' as prefa \gset
+select public.enviar_checklist(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', :'al_id', 'med_ini', 500, 'lat', -24.1, 'lng', -65.3,
+  'selfie_path', :'prefa' || 's.jpg', 'firma_path', :'prefa' || 'f.png', 'medidor_foto_path', pg_temp.foto_medidor(), 'declaracion', true, 'dur_checklist_s', 300,
+  'respuestas', pg_temp.respuestas('excavadora')))->>'jornada_id' as ja \gset
+select public.cerrar_jornada(:'ja', 503, null, null, false, true);
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select public.enviar_checklist(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', :'al_id', 'obra_id', :'obB_id', 'med_ini', 503, 'lat', -24.1, 'lng', -65.3,
+  'selfie_path', :'prefb' || 's2.jpg', 'firma_path', :'prefb' || 'f2.png', 'medidor_foto_path', pg_temp.foto_medidor(), 'declaracion', true, 'dur_checklist_s', 300,
+  'respuestas', pg_temp.respuestas('excavadora')))->>'jornada_id' as jb2 \gset
+select public.cerrar_jornada(:'jb2', 508, null, null, false, true);
+select public.registrar_carga(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', :'al_id', 'litros', 120, 'medidor', 508, 'origen', 'estacion'));
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.afirmar(exists (select 1 from public.jornadas where id = :'ja') and exists (select 1 from public.miembros where nombre = 'Operario A4'), 'B ve lo que hizo el operario de A con la máquina');
+select pg_temp.afirmar((select x->>'costo_equipo' from jsonb_array_elements(public.costos_por_obra((select v from ctx where k = 'C'), current_date - 1, current_date + 1)->'filas') x where x->>'codigo' = 'AL-01')::numeric = 250000,
+  'costo de B con la tarifa del alquiler (5 h × 50.000)');
+select pg_temp.afirmar((r->>'uso')::numeric = 8 and (r->>'jornadas')::int = 2 and (r->>'criticas')::int = 1 and (r->>'litros')::numeric = 120 and (r->>'a_cobrar')::numeric = 400000, 'resumen para cobrar ' || r::text)
+  from (select public.resumen_alquiler(:'alq') r) x;
+select public.terminar_alquiler(:'alq');
+reset role;
+-- terminado: B ya no ve ni usa la máquina (pero conserva sus jornadas)
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
+select pg_temp.afirmar(not exists (select 1 from public.equipos where id = :'al_id') and exists (select 1 from public.jornadas where id = :'jb2'), 'al terminar, B deja de ver la máquina');
+select pg_temp.esperar_error(format($$select public.registrar_carga(jsonb_build_object('client_id', gen_random_uuid(), 'equipo_id', %L, 'litros', 10))$$, :'al_id'), 'ya no lo tenés alquilado');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select pg_temp.afirmar((select estado = 'terminado' and med_fin = 508 from public.alquileres where id = :'alq'), 'alquiler terminado con el medidor final');
 reset role;
 
 \echo TODAS LAS PRUEBAS PASARON

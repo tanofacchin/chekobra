@@ -136,7 +136,8 @@ const docsDe = (filtro) => ((O().d && O().d.docs) || []).filter(filtro);
 const docBloqueante = equipoId => docsDe(x => x.bloquea && (x.equipo_id === equipoId || x.miembro_id === S.m.id)).find(x => estadoDoc(x).clave === 'vencido');
 const eqById = id => O().d && O().d.equipos.find(e => e.id === id);
 // Equipos y obras que esta persona puede usar: todos, salvo que la supervisión le haya asignado algunos.
-const misEquipos = () => { const d = O().d, s = d.asigEq || []; return s.length ? d.equipos.filter(e => s.includes(e.id)) : d.equipos; };
+// Con asignaciones, solo esos equipos; las máquinas alquiladas a la empresa siempre se pueden usar.
+const misEquipos = () => { const d = O().d, s = d.asigEq || []; return s.length ? d.equipos.filter(e => s.includes(e.id) || e.empresa_id !== S.m.empresa_id) : d.equipos; };
 const misObras = () => { const d = O().d, s = d.asigOb || []; return s.length ? d.obras.filter(o => s.includes(o.id)) : d.obras; };
 const plDe = eq => eq && O().d.plantillas[eq.plantilla_clave];
 const misEnvios = () => O().cola.filter(e => e.uid === S.user.id && e.empresa_id === S.m.empresa_id);
@@ -233,7 +234,7 @@ function stEquipo() {
   const grid = propios.length ? `${buscador}<div class="eq-grid">${lista.map(({ e, uso, pl, docEq, dis }) => {
     const dq = normal(e.codigo + ' ' + e.nombre + ' ' + (e.patente || ''));
     return `<button class="eq ${f.equipoId === e.id ? 'sel' : ''}" data-act="opEquipo" data-id="${e.id}" data-q="${esc(dq)}" ${q && !dq.includes(q) ? 'hidden' : ''} ${dis ? 'disabled' : ''} aria-pressed="${f.equipoId === e.id}">
-      <span class="code">${esc(e.codigo)}</span><span class="nm">${esc(e.nombre)}</span><span class="meta">${esc(pl ? pl.nombre : 'Sin plantilla')}</span>
+      <span class="code">${esc(e.codigo)}</span><span class="nm">${esc(e.nombre)}</span><span class="meta">${esc(pl ? pl.nombre : 'Sin plantilla')}${e.empresa_id !== S.m.empresa_id ? ' · alquilada' : ''}</span>
       ${chipEquipo(e, uso)}${uso ? `<span class="meta">Lo usa ${esc(uso.operario)}</span>` : ''}${e.estado === 'bloqueado' ? '<span class="meta">Avisá al supervisor</span>' : ''}${docEq && e.estado === 'operativo' ? `<span class="chip bad">${esc(nombreDoc(docEq))} vencido</span>` : ''}</button>`;
   }).join('')}</div>` : '<div class="empty">No hay equipos cargados. Pedile al supervisor que los dé de alta.</div>';
   const e = eqById(f.equipoId);
