@@ -66,7 +66,7 @@ do $$ begin
   if (select count(*) from public.empresas) <> 1 then raise exception 'FALLÓ: B ve otras empresas'; end if;
   if exists (select 1 from public.equipos where codigo = 'EX-01') then raise exception 'FALLÓ: B ve equipos de A'; end if;
   if exists (select 1 from public.miembros where nombre like 'Operario A%') then raise exception 'FALLÓ: B ve personal de A'; end if;
-  if (select count(*) from public.plantillas) <> 27 then raise exception 'FALLÓ: B no ve las 27 plantillas base (v1, v2 y grúa)'; end if;
+  if (select count(*) from public.plantillas) <> 28 then raise exception 'FALLÓ: B no ve las 28 plantillas base (v1, v2, grúa y autoelevador)'; end if;
 end $$;
 -- B no puede meterse en A
 select pg_temp.esperar_error($$insert into public.miembros (empresa_id, user_id, nombre, rol)

@@ -34,6 +34,8 @@ export function vPuestaEnMarcha() {
   if (!esAdmin() || ls.get(kOcultar(), false)) return '';
   const ps = pasos(), hechos = ps.filter(p => p.ok).length;
   if (hechos === ps.length) return '';
+  // Una empresa que ya está en marcha (casi todo hecho y el personal usando la app) no necesita la guía.
+  if (hechos >= ps.length - 2 && ps.find(p => p.k === 'entraron').ok) return '';
   const btn = p => p.ir[0] === 'admTab' ? `data-act="admTab" data-k="${p.ir[1]}"` : `data-act="${p.ir[0]}"`;
   return `<section class="card kit-card"><div class="row" style="justify-content:space-between"><div><h2>Puesta en marcha</h2><p class="small muted">${hechos} de ${ps.length} pasos listos.</p></div>
       <div class="row"><button class="btn sm dark" data-act="kitAbrir">Kit para imprimir</button><button class="btn sm ghost" data-act="kitOcultar">Ocultar</button></div></div>
