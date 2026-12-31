@@ -4,8 +4,8 @@
 //
 // POST { empresa_id, obra_id?, legajo, pin, foto_path?, client_id }
 // POST { empresa_id, obra_id?, legajo, sin_pin: true, foto_path, client_id, cuando }   (marcada sin señal: queda para revisar con la foto)
-// POST { empresa_id, obra_id?, credencial | uid, foto_path, client_id, cuando? }        (con la credencial: QR o chip NFC; uid = número del chip,
-//                                                                                       lo que mandan los lectores USB/Bluetooth)
+// POST { empresa_id, obra_id?, credencial | uid, foto_path, client_id, cuando?, ref_path? }  (con la credencial: QR o chip NFC; uid = número del chip,
+//      lo que mandan los lectores USB/Bluetooth). ref_path: la primera vez, la misma foto sin sello, que queda como foto general si no tenía.
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 import { derivarClave, correoOperario, MAX_INTENTOS } from "../_shared/pin.js";
 
@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
   try { b = await req.json(); } catch { return json({ error: "Pedido inválido" }, 400); }
   const empresa = String(b.empresa_id ?? ""), legajo = String(b.legajo ?? "").trim(), pin = String(b.pin ?? "");
   const obra = b.obra_id ? String(b.obra_id) : null, foto = b.foto_path ? String(b.foto_path) : null, cid = String(b.client_id ?? "");
+  const ref = b.ref_path ? String(b.ref_path) : null;
   const sinPin = b.sin_pin === true;
   const credencial = b.credencial ? String(b.credencial).trim().replace(/^OPERAPTO-C:/i, "").toLowerCase() : null;
   const uid = b.uid ? String(b.uid).toLowerCase().replace(/[^0-9a-f]/g, "") : null;
@@ -48,6 +49,7 @@ Deno.serve(async (req) => {
   const { data: rol } = await comoUsuario.rpc("mi_rol", { e: empresa });
   if (!["reloj", "dueno", "admin", "supervisor"].includes(String(rol))) return json({ error: "Este usuario no puede usarse como reloj" }, 403);
   if (foto && !foto.startsWith(`${empresa}/${quien.user.id}/`)) return json({ error: "Foto inválida" }, 400);
+  if (ref && !ref.startsWith(`${empresa}/${quien.user.id}/`)) return json({ error: "Foto inválida" }, 400);
 
   const { data: emp } = await admin.from("empresas").select("slug").eq("id", empresa).single();
   const { data: cand } = await admin.from("miembros").select("id, user_id, legajo, nombre, rol, activo, intentos_fallidos, bloqueado_en")
@@ -73,6 +75,12 @@ Deno.serve(async (req) => {
       p_registrado_por: (cand ?? []).find((x) => x.user_id === quien.user.id)?.id ?? null, p_verificada: verificada, p_obs: obs,
     });
     if (error) return json({ error: error.message }, 400);
+    // Primera vez con la credencial: la foto queda como foto general. Si ya tenía una, no se toca. Si falla, la marcación igual vale.
+    if (ref && conCredencial) {
+      const { data: puesta, error: er } = await admin.rpc("foto_referencia_inicial", { p_empresa: empresa, p_miembro: m!.id, p_path: ref, p_user: quien.user.id });
+      if (er) console.error("foto_referencia_inicial", er.message);
+      return json({ ...data, referencia: puesta === true });
+    }
     return json(data);
   };
 

@@ -84,6 +84,16 @@ Para probar en local: `cd app && python3 -m http.server 8080` y abrir http://loc
 - **Telemetría**: registrar la app en developer.deere.com a nombre del producto y pedir acceso a la API ISO 15143-3.
   Cada cliente autoriza su cuenta JDLink con OAuth.
 
+## Reloj del obrador con credencial
+
+Tarjeta (chip NFC, QR o lector externo) → cuenta de 3 segundos → foto → la persona compara su foto general con la de hoy → **Aceptar**.
+- **Primera vez**: si no tiene foto general, la que se saca queda como tal (conviene que haya un encargado). El reloj solo pone la primera;
+  cambiarla es de la supervisión (Asistencia → Credenciales). Queda en la auditoría.
+- **Sin aceptar en 20 segundos** no se marca. Con "pedir foto" apagado en los ajustes, marca directo al leer la tarjeta.
+- **Botón físico**: cualquiera que mande Enter como teclado USB/Bluetooth. El lector externo escribe el código (32 hexadecimales) y Enter.
+- **Publicación**: primero la migración `20261231000037`, después la función `reloj` y al final la app.
+- Prueba sin Supabase: `node e2e/reloj-fotos.mjs`.
+
 ## John Deere (JDLink)
 
 Función `johndeere` (API ISO 15143-3). Cada empresa conecta su cuenta desde **Equipos → Conectar John Deere**;

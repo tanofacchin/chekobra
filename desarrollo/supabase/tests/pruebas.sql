@@ -1263,9 +1263,30 @@ select pg_temp.afirmar((select estado = 'baja' and baja_motivo like 'Reemplazada
 -- la lista del reloj no lleva el código
 select pg_temp.afirmar(jsonb_array_length(r) = 1 and r->0->>'h' = encode(sha256(convert_to((:'cr2'::jsonb)->>'codigo', 'UTF8')), 'hex') and position((:'cr2'::jsonb)->>'codigo' in r::text) = 0, 'lista del reloj ' || r::text)
   from (select public.credenciales_reloj((select v from ctx where k = 'A')) r) x;
+-- foto general sacada en el reloj la primera vez: el reloj la ve, no la puede cambiar y no ve las de quien no tiene credencial activa
+reset role;
+update public.miembros set foto_ref = null where id = :'opA3_id';
+select (select v from ctx where k = 'A')::text || '/00000000-0000-0000-0000-0000000000a7/ref-1.jpg' as ref1 \gset
+select pg_temp.esperar_error(format($$select public.foto_referencia_inicial(%L, %L, 'otra/carpeta/x.jpg', '00000000-0000-0000-0000-0000000000a7')$$, (select v from ctx where k = 'A'), :'opA3_id'), 'Foto inválida');
+select pg_temp.afirmar(public.foto_referencia_inicial((select v from ctx where k = 'A'), :'opA3_id', :'ref1', '00000000-0000-0000-0000-0000000000a7'), 'primera foto general');
+select pg_temp.afirmar(not public.foto_referencia_inicial((select v from ctx where k = 'A'), :'opA3_id', replace(:'ref1', 'ref-1', 'ref-2'), '00000000-0000-0000-0000-0000000000a7')
+  and (select foto_ref = :'ref1' from public.miembros where id = :'opA3_id'), 'el reloj no pisa la foto general');
+select pg_temp.afirmar((select count(*) from public.auditoria where accion = 'foto_general_reloj') = 1, 'auditoría de la foto general');
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a7';
+select pg_temp.afirmar(public.credenciales_reloj((select v from ctx where k = 'A'))->0->>'f' = :'ref1' and public.foto_ref_visible(:'ref1'), 'el reloj ve la foto general');
+select pg_temp.esperar_error(format($$select public.foto_referencia_inicial(%L, %L, 'x', '00000000-0000-0000-0000-0000000000a7')$$, (select v from ctx where k = 'A'), :'opA3_id'), 'permission denied');
+select pg_temp.esperar_error(format($$select public.foto_referencia(%L, null)$$, :'opA3_id'), 'No tenés permiso');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.afirmar(not public.foto_ref_visible(:'ref1'), 'un operario no ve fotos generales');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b1';
+select pg_temp.afirmar(not public.foto_ref_visible(:'ref1'), 'otra empresa no ve la foto general');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
 select pg_temp.esperar_error(format($$select public.baja_credencial(%L, '')$$, (:'cr2'::jsonb)->>'id'), 'motivo');
 select public.baja_credencial(((:'cr2'::jsonb)->>'id')::uuid, 'Perdida');
 select pg_temp.afirmar(jsonb_array_length(public.credenciales_reloj((select v from ctx where k = 'A'))) = 0, 'dada de baja ya no está en el reloj');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a7';
+select pg_temp.afirmar(not public.foto_ref_visible(:'ref1'), 'sin credencial activa, el reloj deja de ver la foto general');
 reset role;
 select pg_temp.afirmar((select count(*) from public.auditoria where accion in ('emitir_credencial', 'reemplazar_credencial', 'baja_credencial')) = 3, 'auditoría de credenciales');
 -- un operario no emite credenciales ni ve códigos

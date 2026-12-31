@@ -193,7 +193,7 @@ export async function cargarReloj() {
   if (!ob.error) { r.obras = ob.data; ls.set('co_reloj_obras_' + E(), ob.data); } else r.obras = ls.get('co_reloj_obras_' + E(), []);
   if (!aj.error) r.pedirFoto = aj.data ? aj.data.pedir_foto : true;
   const { data: cr, error: ec } = await sb.rpc('credenciales_reloj', { p_empresa: E() });
-  if (!ec) { r.roster = cr || []; ls.set('co_reloj_cred_' + E(), r.roster); }
+  if (!ec) { r.roster = cr || []; ls.set('co_reloj_cred_' + E(), r.roster); limpiarCaras(); }
   if (!r.modo) r.modo = r.roster.length ? 'credencial' : 'pin';
   render();
 }
@@ -212,11 +212,12 @@ export function vReloj() {
       <b>${r.res.ok ? (r.res.tipo === 'entrada' ? 'Entrada' : 'Salida') : 'No se pudo marcar'}</b>
       <span class="rl-nom">${esc(r.res.nombre || '')}</span><span>${esc(r.res.texto)}</span>
       <button class="btn" data-act="rlListo">Listo</button></section></main>`;
+  if (r.paso) return vPaso(obra);
   const cab = `<section class="rl-cab"><span class="eyebrow">Reloj del obrador · ${esc(obra.nombre)}</span><b id="rl-hora" class="rl-hora">${fHora(new Date())}</b><span class="muted">${esc(fechaLarga())}</span></section>`;
   const ultimas = r.ult.length ? `<section class="card"><h2>Últimas en este reloj</h2><div>${r.ult.slice(0, 5).map(x => `<div class="att" style="grid-template-columns:1fr auto"><div><div class="t">${esc(x.nombre)}</div><div class="s">${x.tipo === 'entrada' ? 'Entrada' : x.tipo === 'salida' ? 'Salida' : 'Marcación'} · ${fHora(x.cuando)} h</div></div>${x.pendiente ? '<span class="chip warn">Sin señal</span>' : '<span class="chip ok">OK</span>'}</div>`).join('')}</div></section>` : '';
   if (r.modo === 'credencial') return `<main class="wrap rl">${cab}
     <section class="card rl-cred"><div class="rl-video"><video id="rl-video" autoplay muted playsinline></video><span class="rl-marco"></span>${r.ocupado ? '<span class="rl-ocupado">Marcando…</span>' : ''}</div>
-      <b class="rl-tit">Apoyá tu credencial</b><span class="muted">o mostrale el QR a la cámara. La foto se saca sola.</span>
+      <b class="rl-tit">Apoyá tu credencial</b><span class="muted">o mostrale el QR a la cámara.</span>
       ${'NDEFReader' in window ? (r.nfcActivo ? '<span class="chip ok">Lector de tarjetas activo</span>' : '<button class="btn primary" data-act="rlNfc">Activar el lector de tarjetas</button>') : ''}
       <input id="rl-wedge" class="rl-wedge" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lector externo de credenciales" data-vivo>
       ${r.err ? `<p class="err" role="alert">${esc(r.err)}</p>` : ''}${r.camErr ? `<div class="warnbox small">${esc(r.camErr)}</div>` : ''}</section>
@@ -252,17 +253,20 @@ async function alArchivoReloj(input) {
   try { marcarReloj(await comprimir(file, 900, 0.65, [`Operapto · Reloj · ${obra ? obra.nombre : ''}`, `Legajo ${r.legajo.trim()} · ${fFecha(now)} ${fHora(now)} h`])); }
   catch { r.err = 'No se pudo leer la foto. Probá de nuevo.'; render(); }
 }
-async function marcarReloj(foto, cred) {
+// ref: solo la primera vez con la credencial, la misma foto sin sello, para que quede como foto general.
+async function marcarReloj(foto, cred, ref) {
   const r = R(), id = uuid(), legajo = cred ? '' : r.legajo.trim(), pin = cred ? '' : r.pin, path = foto ? `${E()}/${S.user.id}/reloj-${id}.jpg` : null;
+  const refPath = ref ? `${E()}/${S.user.id}/ref-reloj-${id}.jpg` : null, conRef = refPath ? { ref_path: refPath } : {};
   const quien = cred ? (await nombreCredencial(cred)) || 'Credencial' : 'Legajo ' + legajo;
   const soltar = () => { const el = document.activeElement; if (el && el.blur) el.blur(); };   // la pantalla no se redibuja con un campo activo
   soltar(); r.ocupado = true; r.pin = ''; render();
   const fin = res => { soltar(); r.ocupado = false; r.res = res; r.legajo = ''; render(); setTimeout(() => { if (r.res === res) { r.res = null; render(); } }, cred ? (res.ok ? 3500 : 6000) : (res.ok ? 6000 : 9000)); };
   const guardarLocal = async () => {
     if (!foto) return fin({ ok: false, texto: 'Sin señal: con el reloj sin foto no se puede marcar. Probá cuando vuelva la conexión.' });
-    await cola.agregar({ id, tipo: 'marca_reloj', uid: S.user.id, empresa_id: E(), archivos: [{ path, blob: foto, tipo: 'image/jpeg' }],
-      payload: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, foto_path: path, client_id: id, cuando: new Date().toISOString() }
+    await cola.agregar({ id, tipo: 'marca_reloj', uid: S.user.id, empresa_id: E(), archivos: [{ path, blob: foto, tipo: 'image/jpeg' }, ...(ref ? [{ path: refPath, blob: ref, tipo: 'image/jpeg' }] : [])],
+      payload: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, ...conRef, foto_path: path, client_id: id, cuando: new Date().toISOString() }
         : { empresa_id: E(), obra_id: r.obra, legajo, sin_pin: true, foto_path: path, client_id: id, cuando: new Date().toISOString() } });
+    if (ref) await anotarCara(cred, refPath, ref);
     r.ult.unshift({ nombre: quien, tipo: '', cuando: new Date().toISOString(), pendiente: true }); r.ult = r.ult.slice(0, 10); ls.set('co_reloj_ult_' + S.m.id, r.ult);
     fin({ ok: true, tipo: 'entrada', nombre: quien, texto: cred ? `Guardada sin señal a las ${fHora(new Date())}. Se envía sola cuando vuelva la conexión.`
       : `Guardada sin señal a las ${fHora(new Date())}. Se envía sola cuando vuelva la conexión; el supervisor la confirma con la foto.` });
@@ -273,11 +277,16 @@ async function marcarReloj(foto, cred) {
       const { error } = await sb.storage.from('evidencias').upload(path, foto, { contentType: 'image/jpeg', upsert: false });
       if (error) { if (/fetch|network/i.test(error.message)) return guardarLocal(); throw error; }
     }
-    const { data, error } = await sb.functions.invoke('reloj', { body: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, foto_path: path, client_id: id } : { empresa_id: E(), obra_id: r.obra, legajo, pin, foto_path: path, client_id: id } });
+    if (ref) {
+      const { error } = await sb.storage.from('evidencias').upload(refPath, ref, { contentType: 'image/jpeg', upsert: false });
+      if (error) { if (/fetch|network/i.test(error.message)) return guardarLocal(); throw error; }
+    }
+    const { data, error } = await sb.functions.invoke('reloj', { body: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, ...conRef, foto_path: path, client_id: id } : { empresa_id: E(), obra_id: r.obra, legajo, pin, foto_path: path, client_id: id } });
     if (error) {
       let m = error.message; try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch { if (!error.context || !error.context.status) return guardarLocal(); }
       return fin({ ok: false, texto: m });
     }
+    if (ref && data.referencia) await anotarCara(cred, refPath, ref);
     r.ult.unshift({ nombre: data.nombre, tipo: data.tipo, cuando: data.cuando }); r.ult = r.ult.slice(0, 10); ls.set('co_reloj_ult_' + S.m.id, r.ult);
     fin({ ok: true, tipo: data.tipo, nombre: data.nombre, texto: `${fHora(data.cuando)} h${data.obra ? ' · ' + data.obra : ''}${data.tipo === 'salida' ? ' · ¡Buen descanso!' : ''}` });
   } catch (e) {
@@ -291,11 +300,12 @@ let camara = null, lazo = null, lectorNfc = null, detector = null;
 const recientes = new Map();   // credencial → cuándo se leyó (cada una vale una vez por minuto: sigue frente a la cámara)
 const enKiosco = () => S.rl && S.m && S.m.rol === 'reloj' && S.rl.modo === 'credencial' && !S.rl.res && S.rl.obras && (S.rl.obras || []).some(o => o.id === S.rl.obra) && !S.rl.elegir;
 async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
-async function nombreCredencial(cred) {
+async function enLista(cred) {
   const r = R();
-  if (cred.credencial) { const h = await sha256(cred.credencial); const x = r.roster.find(q => q.h === h); return x && x.nombre; }
-  const x = r.roster.find(q => q.u && q.u === cred.uid); return x && x.nombre;
+  if (cred.credencial) { const h = await sha256(cred.credencial); return r.roster.find(q => q.h === h); }
+  return r.roster.find(q => q.u && q.u === cred.uid);
 }
+const nombreCredencial = async cred => ((await enLista(cred)) || {}).nombre;
 // Lo leído (QR, chip o lector externo) → credencial (código) o uid (número del chip).
 function interpretar(texto) {
   const t = String(texto || '').trim();
@@ -305,23 +315,115 @@ function interpretar(texto) {
   return null;
 }
 async function procesar(texto) {
-  const r = R(); if (!enKiosco() || r.ocupado) return;
+  const r = R(); if (!enKiosco() || r.ocupado || r.paso) return;
   const cred = interpretar(texto);
   if (!cred) { r.err = 'No reconozco esa credencial.'; return render(); }
   const clave = cred.credencial || cred.uid, ahora = Date.now();
   for (const [k, t] of recientes) if (ahora - t > 60000) recientes.delete(k);
   if (recientes.has(clave)) return;
   recientes.set(clave, ahora); r.err = '';
-  let foto = null;
-  const v = $('#rl-video');
-  if (v && v.videoWidth) {
-    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-    const now = new Date(), obra = (r.obras || []).find(o => o.id === r.obra), nom = await nombreCredencial(cred);
-    const crudo = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
-    foto = await comprimir(crudo, 900, 0.65, [`Operapto · Reloj · ${obra ? obra.nombre : ''}`, `${nom || 'Credencial'} · ${fFecha(now)} ${fHora(now)} h`]);
-  } else if (r.pedirFoto) { r.err = 'La cámara no está lista: permití el uso de la cámara para marcar.'; return render(); }
-  marcarReloj(foto, cred);
+  if (!r.pedirFoto) return marcarReloj(null, cred);
+  if (!camara) { recientes.delete(clave); r.err = 'La cámara no está lista: permití el uso de la cámara para marcar.'; return render(); }
+  r.ocupado = true;
+  let x = await enLista(cred), alDia = false;
+  // Credencial o foto nueva desde la última actualización: se vuelve a pedir la lista (sin esperar más de 3 segundos).
+  if ((!x || !x.f) && navigator.onLine) { alDia = await actualizarLista(); x = await enLista(cred); }
+  r.ocupado = false;
+  if (!enKiosco()) return;
+  if (!x && alDia) return mostrarError('Credencial no válida o dada de baja. Avisale al encargado.');
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  // 'f' null: todavía no tiene foto general. Sin el dato (servidor anterior o credencial desconocida sin señal) no se toma como primera vez.
+  const p = r.paso = { cred, clave, nombre: (x && x.nombre) || '', primera: !!x && x.f === null, ref: null, refErr: '', foto: null, limpia: null, url: null };
+  if (x && x.f) traerCara(x.f).then(b => { p.ref = URL.createObjectURL(b); }, () => { p.refErr = 'No se pudo traer tu foto general.'; }).then(() => { if (r.paso === p) { if (p.tipo === 'comparar') render(); } else soltarPaso(p); });
+  contar(p);
 }
+
+/* ---- cuenta regresiva → foto → comparar → aceptar */
+const CUENTA_S = 3, ESPERA_S = 20;   // segundos hasta la foto y para aceptar
+let pasoT = null;
+const actualizarLista = () => Promise.race([
+  sb.rpc('credenciales_reloj', { p_empresa: E() }).then(({ data, error }) => { if (error || !S.rl) return false; S.rl.roster = data || []; ls.set('co_reloj_cred_' + E(), S.rl.roster); return true; }, () => false),
+  new Promise(ok => setTimeout(() => ok(false), 3000))]);
+function mostrarError(texto) { const r = R(), res = r.res = { ok: false, texto }; render(); setTimeout(() => { if (r.res === res) { r.res = null; render(); } }, 6000); }
+function vPaso(obra) {
+  const p = R().paso, nom = esc(p.nombre || 'Credencial');
+  if (p.tipo === 'cuenta') return `<main class="wrap rl"><section class="card rl-cred"><b class="rl-tit">${nom}</b>
+      <span>${p.primera ? 'Es tu primera vez: esta va a ser tu <b>foto general</b>. Sin casco ni anteojos, mirá a la cámara.' : 'Mirá a la cámara.'}</span>
+      <div class="rl-video"><video id="rl-video" autoplay muted playsinline></video><span class="rl-n" id="rl-n" role="timer">${p.n}</span></div>
+      <button class="btn ghost" data-act="rlPasoNo">Cancelar</button></section></main>`;
+  const caja = (t, url, vacio) => `<figure class="rl-cara">${url ? `<img src="${url}" alt="${t}">` : `<span>${vacio}</span>`}<figcaption>${t}</figcaption></figure>`;
+  return `<main class="wrap rl"><section class="card rl-cred"><span class="eyebrow">${esc(obra.nombre)}</span><b class="rl-tit">${nom}</b>
+      <div class="rl-caras ${p.primera ? 'una' : ''}">${p.primera ? '' : caja('Foto general', p.ref, esc(p.refErr || 'Buscando tu foto…'))}${caja(p.primera ? 'Tu foto general' : 'Foto de hoy', p.url, '')}</div>
+      <span>${p.primera ? '¿Se te ve bien la cara? Con esta foto se van a comparar las de todos los días.' : '¿Sos vos y se te ve bien la cara?'}</span>
+      <button class="btn primary block rl-btn" data-act="rlAceptar">Aceptar</button>
+      <div class="row"><button class="btn" data-act="rlRepetir">Sacar otra foto</button><button class="btn ghost" data-act="rlPasoNo">Cancelar</button></div>
+      <span class="small muted">Si no aceptás en <b id="rl-n">${p.n}</b> s, no se marca.</span></section></main>`;
+}
+function tic(p, seg, alFinal) {
+  clearInterval(pasoT); p.n = seg;
+  pasoT = setInterval(() => {
+    if (!S.rl || S.rl.paso !== p) return clearInterval(pasoT);
+    p.n--; const el = $('#rl-n'); if (el) el.textContent = p.n;
+    if (p.n <= 0) { clearInterval(pasoT); alFinal(); }
+  }, 1000);
+}
+function contar(p) { p.tipo = 'cuenta'; tic(p, CUENTA_S, () => sacarFoto(p)); render(); }
+async function sacarFoto(p) {
+  const r = R(), v = $('#rl-video');
+  try {
+    if (!v || !v.videoWidth) throw new Error('sin imagen');
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    const now = new Date(), obra = (r.obras || []).find(o => o.id === r.obra), crudo = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    const foto = await comprimir(crudo, 900, 0.65, [`Operapto · Reloj · ${obra ? obra.nombre : ''}`, `${p.nombre || 'Credencial'} · ${fFecha(now)} ${fHora(now)} h`]);
+    const limpia = await comprimir(crudo, 600, 0.8);
+    if (r.paso !== p) return;
+    if (p.url) URL.revokeObjectURL(p.url);
+    Object.assign(p, { foto, limpia, url: URL.createObjectURL(limpia), tipo: 'comparar' });
+    tic(p, ESPERA_S, () => { cancelarPaso(); mostrarError('No se tocó Aceptar: la marcación no se guardó. Apoyá la tarjeta de nuevo.'); });
+    render();
+  } catch { if (r.paso === p) { cancelarPaso(); r.err = 'No se pudo sacar la foto: revisá la cámara y apoyá la tarjeta de nuevo.'; render(); } }
+}
+function soltarPaso(p) { for (const k of ['url', 'ref']) if (p[k]) { URL.revokeObjectURL(p[k]); p[k] = null; } }
+function cancelarPaso() {
+  const r = R(), p = r.paso; if (!p) return;
+  clearInterval(pasoT); r.paso = null; soltarPaso(p);
+  recientes.set(p.clave, Date.now() - 55000);   // puede volver a intentar en 5 segundos (si el QR sigue frente a la cámara, no arranca enseguida)
+  render();
+}
+function aceptarPaso() {
+  const r = R(), p = r.paso; if (!p || p.tipo !== 'comparar' || r.ocupado) return;
+  clearInterval(pasoT); r.paso = null; soltarPaso(p);
+  recientes.set(p.clave, Date.now());
+  marcarReloj(p.foto, p.cred, p.primera ? p.limpia : null);
+}
+// Botón físico: cualquier botón que mande Enter (teclado USB/Bluetooth, ESP32) acepta. Si antes del Enter llegó un código, es otra tarjeta: se ignora.
+let tecleado = '', tecleadoEn = 0;
+document.addEventListener('keydown', e => {
+  const p = S.rl && S.rl.paso; if (!p) { tecleado = ''; return; }
+  const ahora = Date.now(); if (ahora - tecleadoEn > 500) tecleado = ''; tecleadoEn = ahora;
+  if (e.key !== 'Enter') { if (e.key.length === 1) tecleado += e.key; return; }
+  const solo = !tecleado; tecleado = '';
+  if (solo && document.activeElement && document.activeElement.matches('[data-act="rlRepetir"], [data-act="rlPasoNo"]')) return;
+  e.preventDefault(); if (solo && !e.repeat) aceptarPaso();
+}, true);
+
+/* ---- fotos generales guardadas en el reloj, para comparar también sin señal */
+const CARAS = 'operapto-caras', claveCara = path => new URL('caras/' + path, location.href).href;
+async function guardarCara(path, blob) { try { await (await caches.open(CARAS)).put(claveCara(path), new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); } catch { /* sin lugar o sin permiso: se pide cada vez */ } }
+async function traerCara(path) {
+  try { const g = await (await caches.open(CARAS)).match(claveCara(path)); if (g) return await g.blob(); } catch { /* sin copia local */ }
+  const { data, error } = await sb.storage.from('evidencias').download(path); if (error) throw error;
+  await guardarCara(path, data); return data;
+}
+async function anotarCara(cred, path, blob) {
+  await guardarCara(path, blob); const x = await enLista(cred); if (x) { x.f = path; ls.set('co_reloj_cred_' + E(), R().roster); }
+}
+// Se borran las fotos de quienes ya no tienen credencial activa; al cerrar la sesión del reloj, todas.
+async function limpiarCaras() {
+  try { const vale = new Set(R().roster.filter(x => x.f).map(x => claveCara(x.f))), c = await caches.open(CARAS); for (const k of await c.keys()) if (!vale.has(k.url)) await c.delete(k); } catch { /* sin caché */ }
+}
+export const olvidarCaras = () => { try { caches.delete(CARAS).catch(() => {}); } catch { /* sin caché */ } };
+
 async function prenderCamara() {
   const r = R();
   if (!camara) {
@@ -334,7 +436,7 @@ async function prenderCamara() {
 function apagarCamara() { if (camara) { camara.getTracks().forEach(t => t.stop()); camara = null; } if (lazo) { clearInterval(lazo); lazo = null; } }
 let jsqr = null;
 async function buscarQr() {
-  if (!enKiosco()) return; const v = $('#rl-video'); if (!v || !v.videoWidth || R().ocupado) return;
+  if (!enKiosco() || R().paso) return; const v = $('#rl-video'); if (!v || !v.videoWidth || R().ocupado) return;
   try {
     if ('BarcodeDetector' in window) {
       detector ||= new window.BarcodeDetector({ formats: ['qr_code'] });
@@ -638,6 +740,9 @@ export const A = {
   rlCambiarObra: () => { R().elegir = true; render(); },
   rlModo: b => { const r = R(); r.modo = b.dataset.k; r.err = ''; ls.set('co_reloj_modo_' + S.m.id, r.modo); if (r.modo !== 'credencial') apagarCamara(); render(); },
   rlNfc: () => activarNfc(),
+  rlAceptar: () => aceptarPaso(),
+  rlRepetir: () => { const p = R().paso; if (p && p.tipo === 'comparar') contar(p); },
+  rlPasoNo: () => cancelarPaso(),
   rlListo: () => { R().res = null; render(); setTimeout(() => { const i = $('#rl-leg'); i && i.focus(); }, 50); },
   // panel
   asVista: b => { const s = AS(); s.vista = b.dataset.k; s.man = null; s.anular = null; s.dia = null; if (s.vista === 'revisar') s.rev = null; if (s.vista === 'ajustes') s.aj = null; if (s.vista === 'hoy') s.hoy = null; if (s.vista === 'credenciales') { if (P().cr) P().cr.lista = null; return render(); } render(); cargarAsistencia(); },

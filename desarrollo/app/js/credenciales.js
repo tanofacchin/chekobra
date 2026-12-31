@@ -46,10 +46,10 @@ export function vCredenciales(una) {
         : `<button class="btn sm dark" data-act="crEmitir" data-id="${m.id}">Emitir</button>`}</div></div>`;
   }).join('');
   return `<section class="card"><div class="row" style="justify-content:space-between"><div><h2>Credenciales para el reloj</h2>
-      <p class="small muted">Una tarjeta por persona, con chip NFC y QR. En el reloj del obrador se apoya la tarjeta (o se muestra el QR) y se marca sin legajo ni PIN; la foto se saca sola.</p></div>
+      <p class="small muted">Una tarjeta por persona, con chip NFC y QR. En el reloj del obrador se apoya la tarjeta (o se muestra el QR) y se marca sin legajo ni PIN; se saca la foto y la persona acepta. Si no tiene foto general, se la saca el reloj la primera vez: conviene que haya un encargado presente.</p></div>
       <div class="row"><button class="btn sm" data-act="crEmitirTodas" ${gente.length > conCred.length ? '' : 'disabled'}>Emitir a todos los que faltan (${gente.length - conCred.length})</button>
         <button class="btn sm primary" data-act="crImprimir" ${conCred.length ? '' : 'disabled'}>Imprimir ${c.sel.size ? `${c.sel.size} elegida${c.sel.size === 1 ? '' : 's'}` : 'todas'}</button></div></div>
-    <div class="kpis"><div class="kpi"><b>${conCred.length} de ${gente.length}</b><span>Con credencial</span></div><div class="kpi"><b>${sinGrabar}</b><span>Sin chip grabado (marcan con el QR)</span></div><div class="kpi"><b>${sinFoto}</b><span>Sin foto de referencia</span></div></div>
+    <div class="kpis"><div class="kpi"><b>${conCred.length} de ${gente.length}</b><span>Con credencial</span></div><div class="kpi"><b>${sinGrabar}</b><span>Sin chip grabado (marcan con el QR)</span></div><div class="kpi"><b>${sinFoto}</b><span>Sin foto general (la saca el reloj la primera vez)</span></div></div>
     ${hayNfc() ? '' : '<div class="infobox small">Para grabar los chips abrí esta pantalla en un Android con NFC y Chrome. Desde acá podés emitir e imprimir: el QR ya sirve para marcar.</div>'}
     <div class="filters"><label>Buscar<input class="inp" data-cr="busca" value="${esc(c.busca)}" placeholder="Nombre o legajo" data-vivo></label></div>
     <div class="cr-lista">${filas || '<p class="muted">No hay personas activas para emitir credenciales.</p>'}</div>

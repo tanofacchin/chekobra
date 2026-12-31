@@ -117,13 +117,14 @@ try {
   // ---------- reloj: Ana muestra el QR a la cámara (se reinicia el navegador con el video del QR)
   await videoConQr('OPERAPTO-C:' + ana.codigo);
   await legajo('RELOJ1', '222222'); await p.click('[data-act="rlObra"]'); await p.waitForSelector('.rl-cred');
-  await ver('Ana Personal', 40000); await p.waitForSelector('.rl-res.ok');
+  await ver('Ana Personal', 40000); await p.waitForSelector('.rl-caras img[alt="Foto general"]', { timeout: 20000 }); await p.click('[data-act="rlAceptar"]'); await p.waitForSelector('.rl-res.ok');
   await p.screenshot({ path: DIR + 'credenciales-reloj-qr.png', fullPage: true });
   paso('reloj: marca la entrada de Ana leyendo el QR con la cámara (foto automática)');
   await sleep(4500); await p.waitForSelector('.rl-cred');
   // ---------- lector externo: Beto con el número del chip
   await p.keyboard.type('04:A1:B2:C3:D4:E5:F6'); await p.keyboard.press('Enter');
-  await ver('Beto Personal', 30000); await p.waitForSelector('.rl-res.ok');
+  await ver('Es tu primera vez', 30000); await p.waitForSelector('.rl-caras.una img', { timeout: 20000 }); await p.keyboard.press('Enter'); await p.waitForSelector('.rl-res.ok');
+  if (!(await api(`/rest/v1/miembros?empresa_id=eq.${emp.id}&legajo=eq.302&select=foto_ref`))[0].foto_ref) throw new Error('Beto quedó sin foto general');
   paso('reloj: lector externo con el número del chip (Beto)');
   await sleep(4500); await p.waitForSelector('.rl-cred');
   await p.keyboard.type('0123456789abcdef0123456789abcdef'); await p.keyboard.press('Enter');

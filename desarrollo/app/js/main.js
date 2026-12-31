@@ -18,7 +18,7 @@ const MARK = (n = 26) => `<svg width="${n}" height="${n}" viewBox="0 0 26 26" ar
 /* ---------------------------------------------------------------- render */
 let lastKey = '', pendiente = false;
 function claveVista() {
-  return [S.vista, S.m && S.m.id, S.modoOperario, Op.clave(), Adm.clave(), Tal.clave(), !!(S.tj && S.tj.flujo), !!(S.rl && S.rl.res), S.ayuda && S.ayuda.i].join('|');
+  return [S.vista, S.m && S.m.id, S.modoOperario, Op.clave(), Adm.clave(), Tal.clave(), !!(S.tj && S.tj.flujo), !!(S.rl && S.rl.res), S.rl && S.rl.paso && S.rl.paso.tipo, S.ayuda && S.ayuda.i].join('|');
 }
 function dibujar() {
   const a = document.activeElement, k = claveVista();
@@ -232,7 +232,7 @@ const A = {
   salir: async () => {
     if (S.pendientes) { toast('Hay registros sin enviar. Esperá a tener señal antes de salir.', 5000); return; }
     await sb.rpc('olvidar_sesion').then(() => {}, () => {});   // la sesión verificada por correo deja de valer
-    await salir(); ls.del('co_membresia'); S.m = null; S.membresias = []; S.vista = 'login'; S.login.pin = ''; S.login.pass = ''; render();
+    await salir(); Tj.olvidarCaras(); ls.del('co_membresia'); S.m = null; S.membresias = []; S.vista = 'login'; S.login.pin = ''; S.login.pass = ''; render();
   },
   cambiarEmpresa: () => { S.vista = 'elegir'; render(); },
   elegirEmpresa: b => entrar(S.membresias.find(m => m.id === b.dataset.id)),
