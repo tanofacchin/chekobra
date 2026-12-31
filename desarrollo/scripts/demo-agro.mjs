@@ -32,12 +32,16 @@ const L = v => v == null ? 'null' : typeof v === 'number' ? String(v) : typeof v
 const J = v => L(JSON.stringify(v)) + '::jsonb';
 
 // ---------- borrar la demo anterior
+let extras = [];
 async function borrar() {
   const [e] = await sql(`select id from empresas where slug = '${SLUG}'`);
-  const us = e ? await sql(`select user_id from miembros where empresa_id = '${e.id}' and user_id is not null`) : [];
+  // Solo se borran los usuarios de la demo (correos .invalid: el dueño de la demo y los operarios). Las cuentas reales que se sumaron
+  // como dueñas o administración (para ver la demo desde su usuario) se conservan y se vuelven a sumar a la demo nueva.
+  const us = e ? await sql(`select m.user_id, m.nombre, m.rol::text rol, u.email from miembros m join auth.users u on u.id = m.user_id where m.empresa_id = '${e.id}'`) : [];
+  extras = us.filter(u => !/\.invalid$/i.test(u.email || '') && ['dueno', 'admin'].includes(u.rol)).map(u => ({ user_id: u.user_id, nombre: u.nombre, rol: u.rol }));
   const [d] = await sql(`select id from auth.users where email = '${CORREO}'`);
   if (e) await sql(`delete from empresas where id = '${e.id}'`);
-  for (const id of new Set([...us.map(u => u.user_id), d && d.id].filter(Boolean))) await api(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => {});
+  for (const id of new Set([...us.filter(u => /\.invalid$/i.test(u.email || '')).map(u => u.user_id), d && d.id].filter(Boolean))) await api(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => {});
   if (e) {
     const ls = await api('/storage/v1/object/list/evidencias', { method: 'POST', body: JSON.stringify({ prefix: `${e.id}/demo`, limit: 100 }) }).catch(() => []);
     if (ls.length) await api('/storage/v1/object/evidencias', { method: 'DELETE', body: JSON.stringify({ prefixes: ls.map(f => `${e.id}/demo/${f.name}`) }) });
@@ -52,6 +56,9 @@ const duena = await api('/auth/v1/admin/users', { method: 'POST', body: JSON.str
 const [emp] = await sql(`insert into empresas (nombre, slug, rubro, precio_gasoil) values (${L(NOMBRE)}, '${SLUG}', 'agro', 1170) returning id`);
 const E = emp.id;
 await sql(`insert into miembros (empresa_id, user_id, nombre, rol) values ('${E}', '${duena.id}', 'Dueño Demo Agro', 'dueno')`);
+// Cuentas reales que ya veían la demo, y las que se pidan con DEMO_SUMAR=<id de usuario>,<id>… (dueños: la ven desde su usuario)
+for (const id of (process.env.DEMO_SUMAR || '').split(',').map(x => x.trim()).filter(x => /^[0-9a-f-]{36}$/.test(x))) if (!extras.some(x => x.user_id === id)) extras.push({ user_id: id, nombre: null, rol: 'dueno' });
+for (const x of extras) await sql(`insert into miembros (empresa_id, user_id, nombre, rol) select '${E}', id, coalesce(${L(x.nombre)}, raw_user_meta_data->>'nombre', split_part(email, '@', 1)), '${x.rol}' from auth.users where id = '${x.user_id}' on conflict do nothing`);
 const tok = await (await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: CORREO, password: CLAVE }) })).json();
 if (!tok.access_token) throw new Error('No se pudo entrar con el dueño: ' + JSON.stringify(tok).slice(0, 200));
 const NOMBRES = ['Juan Choque', 'Rosa Mamaní', 'Luis Tolaba', 'María Quispe', 'Pedro Vilte', 'Ana Cruz', 'Carlos Gutiérrez', 'Lucía Flores', 'Jorge Copa', 'Silvia Aramayo',
@@ -249,7 +256,7 @@ for (const [leg, dd] of [['205', 240], ['206', 130], ['100', 410]]) S.push(`inse
 S.push(`insert into feriados (empresa_id, fecha, nombre) values ('${E}', '${new Date().getFullYear()}-12-25', 'Navidad'), ('${E}', '${new Date().getFullYear() + 1}-01-01', 'Año Nuevo') on conflict do nothing`);
 
 const pre = `select set_config('checkobra.rpc', 'on', true);
-insert into consentimientos (empresa_id, miembro_id, version, agente) select '${E}', id, version_privacidad(), 'demo' from miembros where empresa_id = '${E}' and rol::text <> 'reloj';`;
+insert into consentimientos (empresa_id, miembro_id, version, agente) select '${E}', id, version_privacidad(), 'demo' from miembros where empresa_id = '${E}' and rol::text <> 'reloj' and user_id in (select id from auth.users where email like '%.invalid');`;
 const post = `update equipos set ultimo_medidor = x.m from (values ${Object.entries(med).map(([c, v]) => `('${eqId[c]}'::uuid, ${Math.round(v * 10) / 10})`).join(', ')}) x(id, m) where equipos.id = x.id;
 delete from notificaciones where empresa_id = '${E}';
 delete from auditoria where empresa_id = '${E}' and user_id is null;

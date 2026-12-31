@@ -32,12 +32,16 @@ const L = v => v == null ? 'null' : typeof v === 'number' ? String(v) : typeof v
 const J = v => L(JSON.stringify(v)) + '::jsonb';
 
 // ---------- borrar la demo anterior
+let extras = [];
 async function borrar() {
   const [e] = await sql(`select id from empresas where slug = '${SLUG}'`);
-  const us = e ? await sql(`select user_id from miembros where empresa_id = '${e.id}' and user_id is not null`) : [];
+  // Solo se borran los usuarios de la demo (correos .invalid: el dueño de la demo y los operarios). Las cuentas reales que se sumaron
+  // como dueñas o administración (para ver la demo desde su usuario) se conservan y se vuelven a sumar a la demo nueva.
+  const us = e ? await sql(`select m.user_id, m.nombre, m.rol::text rol, u.email from miembros m join auth.users u on u.id = m.user_id where m.empresa_id = '${e.id}'`) : [];
+  extras = us.filter(u => !/\.invalid$/i.test(u.email || '') && ['dueno', 'admin'].includes(u.rol)).map(u => ({ user_id: u.user_id, nombre: u.nombre, rol: u.rol }));
   const [d] = await sql(`select id from auth.users where email = '${CORREO}'`);
   if (e) await sql(`delete from empresas where id = '${e.id}'`);
-  for (const id of new Set([...us.map(u => u.user_id), d && d.id].filter(Boolean))) await api(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => {});
+  for (const id of new Set([...us.filter(u => /\.invalid$/i.test(u.email || '')).map(u => u.user_id), d && d.id].filter(Boolean))) await api(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => {});
   if (e) {   // fotos de la demo
     const ls = await api('/storage/v1/object/list/evidencias', { method: 'POST', body: JSON.stringify({ prefix: `${e.id}/demo`, limit: 100 }) }).catch(() => []);
     if (ls.length) await api('/storage/v1/object/evidencias', { method: 'DELETE', body: JSON.stringify({ prefixes: ls.map(f => `${e.id}/demo/${f.name}`) }) });
@@ -52,6 +56,9 @@ const duena = await api('/auth/v1/admin/users', { method: 'POST', body: JSON.str
 const [emp] = await sql(`insert into empresas (nombre, slug, rubro, precio_gasoil) values (${L(NOMBRE)}, '${SLUG}', 'otro', 1180) returning id`);
 const E = emp.id;
 await sql(`insert into miembros (empresa_id, user_id, nombre, rol) values ('${E}', '${duena.id}', 'Dueño Demo', 'dueno')`);
+// Cuentas reales que ya veían la demo, y las que se pidan con DEMO_SUMAR=<id de usuario>,<id>… (dueños: la ven desde su usuario)
+for (const id of (process.env.DEMO_SUMAR || '').split(',').map(x => x.trim()).filter(x => /^[0-9a-f-]{36}$/.test(x))) if (!extras.some(x => x.user_id === id)) extras.push({ user_id: id, nombre: null, rol: 'dueno' });
+for (const x of extras) await sql(`insert into miembros (empresa_id, user_id, nombre, rol) select '${E}', id, coalesce(${L(x.nombre)}, raw_user_meta_data->>'nombre', split_part(email, '@', 1)), '${x.rol}' from auth.users where id = '${x.user_id}' on conflict do nothing`);
 const tok = await (await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: CORREO, password: CLAVE }) })).json();
 if (!tok.access_token) throw new Error('No se pudo entrar con la dueña: ' + JSON.stringify(tok).slice(0, 200));
 const PERSONAS = [['Martín Quispe', '201'], ['Diego Flores', '202'], ['Ramiro Cruz', '203'], ['Sergio Mamaní', '204'], ['Lucas Vargas', '205'], ['Facundo Tolaba', '206'], ['Hernán Guzmán', '207']];
@@ -196,7 +203,7 @@ const asig = { '201': ['GR-01'], '202': ['CA-04', 'GR-01'], '203': ['HE-01'], '2
 for (const [leg, cods] of Object.entries(asig)) for (const c of cods) S.push(`insert into asignaciones (empresa_id, miembro_id, equipo_id) values ('${E}', '${M[leg].id}', '${eqId[c]}')`);
 
 const pre = `select set_config('checkobra.rpc', 'on', true);
-insert into consentimientos (empresa_id, miembro_id, version, agente) select '${E}', id, version_privacidad(), 'demo' from miembros where empresa_id = '${E}';`;
+insert into consentimientos (empresa_id, miembro_id, version, agente) select '${E}', id, version_privacidad(), 'demo' from miembros where empresa_id = '${E}' and user_id in (select id from auth.users where email like '%.invalid');`;
 const post = `update equipos set ultimo_medidor = x.km from (values ${Object.entries(km).map(([c, v]) => `('${eqId[c]}'::uuid, ${Math.round(v)})`).join(', ')}) x(id, km) where equipos.id = x.id;
 delete from notificaciones where empresa_id = '${E}';
 delete from auditoria where empresa_id = '${E}' and user_id is null;   -- la carga del historial no es actividad de nadie
