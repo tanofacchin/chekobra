@@ -1249,4 +1249,30 @@ set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 select pg_temp.afirmar((select estado = 'terminado' and med_fin = 508 from public.alquileres where id = :'alq'), 'alquiler terminado con el medidor final');
 reset role;
 
+-- ===== Credenciales de asistencia (tarjeta NFC + QR)
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a6';
+select public.emitir_credencial(:'opA3_id') as cr1 \gset
+select pg_temp.afirmar((r->>'codigo') ~ '^[0-9a-f]{32}$' and not (r->>'reemplazo')::boolean, 'credencial emitida ' || r::text) from (select :'cr1'::jsonb r) x;
+select public.registrar_grabado(((:'cr1'::jsonb)->>'id')::uuid, '04:A2:3B:1C:55:80:01');
+select pg_temp.afirmar((select nfc_uid = '04a23b1c558001' and grabada_en is not null from public.credenciales where id = ((:'cr1'::jsonb)->>'id')::uuid), 'chip anotado');
+-- reemplazar: la anterior queda dada de baja
+select public.emitir_credencial(:'opA3_id') as cr2 \gset
+select pg_temp.afirmar((select estado = 'baja' and baja_motivo like 'Reemplazada%' from public.credenciales where id = ((:'cr1'::jsonb)->>'id')::uuid)
+  and (select count(*) from public.credenciales where miembro_id = :'opA3_id' and estado = 'activa') = 1, 'reemplazo');
+-- la lista del reloj no lleva el código
+select pg_temp.afirmar(jsonb_array_length(r) = 1 and r->0->>'h' = encode(sha256(convert_to((:'cr2'::jsonb)->>'codigo', 'UTF8')), 'hex') and position((:'cr2'::jsonb)->>'codigo' in r::text) = 0, 'lista del reloj ' || r::text)
+  from (select public.credenciales_reloj((select v from ctx where k = 'A')) r) x;
+select pg_temp.esperar_error(format($$select public.baja_credencial(%L, '')$$, (:'cr2'::jsonb)->>'id'), 'motivo');
+select public.baja_credencial(((:'cr2'::jsonb)->>'id')::uuid, 'Perdida');
+select pg_temp.afirmar(jsonb_array_length(public.credenciales_reloj((select v from ctx where k = 'A'))) = 0, 'dada de baja ya no está en el reloj');
+reset role;
+select pg_temp.afirmar((select count(*) from public.auditoria where accion in ('emitir_credencial', 'reemplazar_credencial', 'baja_credencial')) = 3, 'auditoría de credenciales');
+-- un operario no emite credenciales ni ve códigos
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a3';
+select pg_temp.esperar_error(format($$select public.emitir_credencial(%L)$$, :'opA3_id'), 'No tenés permiso');
+select pg_temp.afirmar(not exists (select 1 from public.credenciales) and jsonb_array_length(public.credenciales_reloj((select v from ctx where k = 'A'))) = 0, 'el operario no ve credenciales');
+reset role;
+
 \echo TODAS LAS PRUEBAS PASARON

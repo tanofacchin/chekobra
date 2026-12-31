@@ -604,3 +604,30 @@ button.tl-it{cursor:pointer}button.tl-it:hover .t{text-decoration:underline}
 .alq-res b{font-family:var(--f-display);font-size:1.3rem}
 .alq-res span{font-size:.8rem;color:var(--muted)}
 .alq-form{border:1.5px dashed var(--line);border-radius:var(--r);padding:12px;margin-top:10px;display:flex;flex-direction:column;gap:8px}
+
+/* ---------------------------------------------------------------- credenciales (reloj con tarjeta NFC / QR) */
+.rl-cred{align-items:center;text-align:center}
+.rl-video{position:relative;width:100%;max-width:420px;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#000}
+.rl-video video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.rl-marco{position:absolute;inset:18% 24%;border:3px solid var(--accent);border-radius:12px;pointer-events:none}
+.rl-ocupado{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-size:1.3rem}
+.rl-tit{font-family:var(--f-display);font-size:1.6rem}
+.rl-wedge{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.cr-fila{grid-template-columns:auto auto 1fr auto!important;align-items:center}
+.cr-foto{width:48px;height:48px;border-radius:50%;overflow:hidden;background:var(--sunk);display:grid;place-items:center;cursor:pointer;font-size:.7rem;color:var(--muted);border:1.5px dashed var(--line)}
+.cr-foto img{width:100%;height:100%;object-fit:cover}
+.cr-nfc{padding:28px 16px;border:2px dashed var(--line);border-radius:14px;text-align:center;font-weight:600}
+.cr-nfc.activo{border-color:var(--accent);background:var(--accent-soft);animation:crLatir 1.4s ease-in-out infinite}
+@keyframes crLatir{50%{opacity:.6}}
+.cr80s{display:flex;flex-wrap:wrap;gap:6mm;justify-content:flex-start}
+.cr80{width:85.6mm;height:54mm;box-sizing:border-box;border:.3mm dashed #999;border-radius:3mm;padding:3mm 3.5mm;display:flex;flex-direction:column;gap:1.5mm;background:#fff;color:#111;break-inside:avoid;font-size:2.6mm;overflow:hidden}
+.cr80-cab{display:flex;justify-content:space-between;align-items:center;border-bottom:.4mm solid #f0a500;padding-bottom:1mm}
+.cr80-cuerpo{flex:1;display:grid;grid-template-columns:19mm 1fr 25mm;gap:2.5mm;align-items:center}
+.cr80-foto{width:19mm;height:24mm;background:#eee;border-radius:1.5mm;overflow:hidden}
+.cr80-foto img{width:100%;height:100%;object-fit:cover}
+.cr80-datos{display:flex;flex-direction:column;gap:.8mm;min-width:0}
+.cr80-datos b{font-size:3.6mm;line-height:1.15}
+.cr80-qr svg{width:25mm;height:25mm;display:block}
+.cr80-pie{font-size:2.1mm;color:#555}
+@media print{ body:has(.cr80s) .cr80s{gap:4mm} .cr80{box-shadow:none} @page{margin:10mm} }
+.infobox{padding:14px 16px;border-radius:12px;background:var(--sunk);color:var(--ink)}

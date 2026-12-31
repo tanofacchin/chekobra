@@ -4,6 +4,8 @@
 //
 // POST { empresa_id, obra_id?, legajo, pin, foto_path?, client_id }
 // POST { empresa_id, obra_id?, legajo, sin_pin: true, foto_path, client_id, cuando }   (marcada sin señal: queda para revisar con la foto)
+// POST { empresa_id, obra_id?, credencial | uid, foto_path, client_id, cuando? }        (con la credencial: QR o chip NFC; uid = número del chip,
+//                                                                                       lo que mandan los lectores USB/Bluetooth)
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 import { derivarClave, correoOperario, MAX_INTENTOS } from "../_shared/pin.js";
 
@@ -34,8 +36,13 @@ Deno.serve(async (req) => {
   const empresa = String(b.empresa_id ?? ""), legajo = String(b.legajo ?? "").trim(), pin = String(b.pin ?? "");
   const obra = b.obra_id ? String(b.obra_id) : null, foto = b.foto_path ? String(b.foto_path) : null, cid = String(b.client_id ?? "");
   const sinPin = b.sin_pin === true;
+  const credencial = b.credencial ? String(b.credencial).trim().replace(/^OPERAPTO-C:/i, "").toLowerCase() : null;
+  const uid = b.uid ? String(b.uid).toLowerCase().replace(/[^0-9a-f]/g, "") : null;
+  const conCredencial = !!(credencial || uid);
   if (!UUID.test(empresa) || !UUID.test(cid) || (obra && !UUID.test(obra))) return json({ error: "Pedido inválido" }, 400);
-  if (!/^[A-Za-z0-9._-]{1,30}$/.test(legajo)) return json({ error: INCORRECTO }, 401);
+  if (!conCredencial && !/^[A-Za-z0-9._-]{1,30}$/.test(legajo)) return json({ error: INCORRECTO }, 401);
+  if (credencial && !/^[0-9a-f]{32}$/.test(credencial)) return json({ error: "Esa no es una credencial de Operapto" }, 401);
+  if (uid && !/^[0-9a-f]{8,20}$/.test(uid)) return json({ error: "Credencial no reconocida" }, 401);
 
   // Solo un reloj o un supervisor de esa empresa (con su verificación en dos pasos al día: lo decide mi_rol).
   const { data: rol } = await comoUsuario.rpc("mi_rol", { e: empresa });
@@ -45,18 +52,36 @@ Deno.serve(async (req) => {
   const { data: emp } = await admin.from("empresas").select("slug").eq("id", empresa).single();
   const { data: cand } = await admin.from("miembros").select("id, user_id, legajo, nombre, rol, activo, intentos_fallidos, bloqueado_en")
     .eq("empresa_id", empresa).not("legajo", "is", null);
-  const m = (cand ?? []).find((x) => x.legajo.toLowerCase() === legajo.toLowerCase());
+  let m = conCredencial ? undefined : (cand ?? []).find((x) => x.legajo.toLowerCase() === legajo.toLowerCase());
+  if (conCredencial) {
+    // La credencial (código del QR o del chip, o el número del chip) tiene que estar activa y ser de esta empresa.
+    let q = admin.from("credenciales").select("miembro_id").eq("empresa_id", empresa).eq("estado", "activa");
+    q = credencial ? q.eq("codigo", credencial) : q.eq("nfc_uid", uid);
+    const { data: c } = await q.maybeSingle();
+    if (!c) { await esperar(300); return json({ error: "Credencial no válida o dada de baja. Avisale al encargado." }, 401); }
+    m = (cand ?? []).find((x) => x.id === c.miembro_id);
+    if (!m || !m.activo) return json({ error: "Credencial de una persona dada de baja" }, 401);
+    const { data: aj } = await admin.from("ajustes_asistencia").select("pedir_foto").eq("empresa_id", empresa).maybeSingle();
+    if ((aj ? aj.pedir_foto : true) && !foto) return json({ error: "Falta la foto" }, 400);
+  }
   if (!emp || !m || !m.user_id || !m.activo || m.rol === "reloj") { await esperar(400); return json({ error: INCORRECTO }, 401); }
 
   const registrar = async (verificada: boolean, obs: string | null, cuando: string | null) => {
     const { data, error } = await admin.rpc("registrar_marcacion", {
-      p_empresa: empresa, p_miembro: m.id, p_obra: obra, p_tipo: null, p_cuando: cuando, p_modo: "reloj",
+      p_empresa: empresa, p_miembro: m!.id, p_obra: obra, p_tipo: null, p_cuando: cuando, p_modo: "reloj",
       p_lat: null, p_lng: null, p_precision: null, p_foto: foto, p_client: cid,
       p_registrado_por: (cand ?? []).find((x) => x.user_id === quien.user.id)?.id ?? null, p_verificada: verificada, p_obs: obs,
     });
     if (error) return json({ error: error.message }, 400);
     return json(data);
   };
+
+  if (conCredencial) {
+    // Con señal vale la hora del servidor. Sin señal, la del reloj: la credencial es válida pero la hora queda para que el supervisor la revise.
+    const cuando = b.cuando ? new Date(String(b.cuando)) : null;
+    if (cuando && isNaN(+cuando)) return json({ error: "Hora inválida" }, 400);
+    return registrar(true, null, cuando ? cuando.toISOString() : null);
+  }
 
   if (sinPin) {
     // Se marcó sin señal: el PIN no se guarda en el teléfono, así que queda sin verificar hasta que el supervisor mire la foto.

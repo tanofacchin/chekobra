@@ -24,6 +24,7 @@ import * as Rap from './rapido.js';
 import * as Met from './metricas.js';
 import * as Kit from './kit.js';
 import * as Alq from './alquileres.js';
+import * as Cr from './credenciales.js';
 
 const T = () => S.adm;
 export function reiniciar() {
@@ -155,6 +156,7 @@ export function vista() {
   if (a.rd) return Rd.vResumenDia();
   if (a.ficha) return Rep.vFicha();
   if (a.kit) return Kit.vKit();
+  if (Cr.imprimiendo()) return Cr.vImprimir();
   if (a.as && a.as.cartel) return Tj.vCartel();
   if (a.etiquetas) return vEtiquetas(a.d.equipos.filter(e => a.etiquetas.includes(e.id)), S.m.empresa.nombre);
   if (a.detalle) return `<main class="wrap wide"><button class="btn ghost sm no-print" data-act="admVolver" style="align-self:flex-start">← Volver</button>${vDetalle()}</main>`;
@@ -444,7 +446,7 @@ export const A = {
     if (a.tab === 'rapido') Rap.cargarRapido();
     if (a.tab === 'indicadores' && a.indSub === 'uso') Met.cargarMetricas();
   },
-  ...Rap.A, ...Kit.A, ...Alq.A, ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
+  ...Rap.A, ...Cr.A, ...Kit.A, ...Alq.A, ...Ed.A, ...Mt.A, ...Ind.A, ...Rep.A, ...Cb.A, ...Cs.A, ...Mapa.A, ...Rd.A, ...Au.A, ...Cat.A, ...Imp.A,
   admAsig: b => { const a = T(), xs = a.d.asig.filter(x => x.miembro_id === b.dataset.id); a.asig = { id: b.dataset.id, eq: xs.filter(x => x.equipo_id).map(x => x.equipo_id), ob: xs.filter(x => x.obra_id).map(x => x.obra_id) }; render(); },
   admAsigCancelar: () => { T().asig = null; render(); },
   admAsigGuardar: async () => { const a = T(), s = a.asig; if (await rpc('asignar', { p_miembro: s.id, p_equipos: s.eq, p_obras: s.ob }, s.eq.length || s.ob.length ? 'Asignación guardada.' : 'Sin restricciones: puede usar todos los equipos y obras.')) { a.asig = null; render(); } },
@@ -595,7 +597,7 @@ async function errorFuncion(error) {
 
 export function alEscribir(el, v) {
   const a = T(); if (!a) return false;
-  if (Alq.alEscribir(el, v) || Kit.alEscribir(el, v) || Rap.alEscribir(el, v) || Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
+  if (Cr.alEscribir(el, v) || Alq.alEscribir(el, v) || Kit.alEscribir(el, v) || Rap.alEscribir(el, v) || Ed.alEscribir(el, v) || Mt.alEscribir(el, v) || Ind.alEscribir(el, v) || Cb.alEscribir(el, v) || Cs.alEscribir(el, v) || Rd.alEscribir(el, v) || Au.alEscribir(el, v) || Cat.alEscribir(el, v) || Dep.alEscribir(el, v)) return true;
   if (el.dataset.asig && a.asig) { const k = el.dataset.asig, id = el.dataset.id; a.asig[k] = v ? [...a.asig[k], id] : a.asig[k].filter(x => x !== id); return true; }
   if (el.id === 'adm-busca-eq') { a.buscaEq = v; filtrar(el.dataset.buscar, v); return true; }
   if (el.dataset.fa) { a.f[el.dataset.fa] = v; a.jornadas = null; render(); cargarJornadas().then(render); return true; }

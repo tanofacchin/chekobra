@@ -14,6 +14,10 @@ supabase/.temp/
 *.pfx
 *secret*
 *credencial*
+# Excepción: el módulo de credenciales de asistencia (tarjetas NFC/QR) es código, no contiene secretos.
+!desarrollo/app/js/credenciales.js
+!desarrollo/e2e/credenciales.mjs
+!desarrollo/supabase/migrations/20261231000036_credenciales.sql
 service-account*.json
 
 # Capturas de las pruebas del navegador

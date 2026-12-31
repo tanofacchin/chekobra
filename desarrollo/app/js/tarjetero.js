@@ -9,6 +9,7 @@ import { cola } from './cola.js';
 import { S, render, esAdmin, esGestor } from './estado.js';
 import { sync } from './main.js';
 import { qrSvg } from './etiquetas.js';
+import * as Cr from './credenciales.js';
 
 const E = () => S.m.empresa_id;
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -184,14 +185,20 @@ export function vPersonalObra() {
 const fechaCorta = v => { const d = new Date(v); return dayKey(d) === dayKey(new Date()) ? 'Hoy' : `${DIAS[d.getDay()]} ${fFecha(d).slice(0, 5)}`; };
 
 /* ================================================================ reloj del obrador (kiosco) */
-const R = () => (S.rl ||= { obra: ls.get('co_reloj_obra_' + S.m.id, ''), legajo: '', pin: '', ocupado: false, err: '', res: null, ult: ls.get('co_reloj_ult_' + S.m.id, []), obras: null, pedirFoto: true });
+const R = () => (S.rl ||= { obra: ls.get('co_reloj_obra_' + S.m.id, ''), legajo: '', pin: '', ocupado: false, err: '', res: null, ult: ls.get('co_reloj_ult_' + S.m.id, []), obras: null, pedirFoto: true,
+  modo: ls.get('co_reloj_modo_' + S.m.id, ''), roster: ls.get('co_reloj_cred_' + S.m.empresa_id, []) });
 export async function cargarReloj() {
   const r = R();
   const [ob, aj] = await Promise.all([sb.from('obras').select('id, nombre').eq('empresa_id', E()).eq('activa', true).order('nombre'), sb.from('ajustes_asistencia').select('pedir_foto').eq('empresa_id', E()).maybeSingle()]);
   if (!ob.error) { r.obras = ob.data; ls.set('co_reloj_obras_' + E(), ob.data); } else r.obras = ls.get('co_reloj_obras_' + E(), []);
   if (!aj.error) r.pedirFoto = aj.data ? aj.data.pedir_foto : true;
+  const { data: cr, error: ec } = await sb.rpc('credenciales_reloj', { p_empresa: E() });
+  if (!ec) { r.roster = cr || []; ls.set('co_reloj_cred_' + E(), r.roster); }
+  if (!r.modo) r.modo = r.roster.length ? 'credencial' : 'pin';
   render();
 }
+// Lista de credenciales del reloj actualizada cada 10 minutos (para mostrar el nombre aunque no haya señal).
+setInterval(() => { if (S.rl && S.m && S.m.rol === 'reloj' && navigator.onLine) sb.rpc('credenciales_reloj', { p_empresa: E() }).then(({ data, error }) => { if (!error && S.rl) { S.rl.roster = data || []; ls.set('co_reloj_cred_' + E(), S.rl.roster); } }); }, 600000);
 let relojT = null;
 export function vReloj() {
   const r = R();
@@ -205,15 +212,23 @@ export function vReloj() {
       <b>${r.res.ok ? (r.res.tipo === 'entrada' ? 'Entrada' : 'Salida') : 'No se pudo marcar'}</b>
       <span class="rl-nom">${esc(r.res.nombre || '')}</span><span>${esc(r.res.texto)}</span>
       <button class="btn" data-act="rlListo">Listo</button></section></main>`;
-  return `<main class="wrap rl"><section class="rl-cab"><span class="eyebrow">Reloj del obrador · ${esc(obra.nombre)}</span><b id="rl-hora" class="rl-hora">${fHora(new Date())}</b><span class="muted">${esc(fechaLarga())}</span></section>
+  const cab = `<section class="rl-cab"><span class="eyebrow">Reloj del obrador · ${esc(obra.nombre)}</span><b id="rl-hora" class="rl-hora">${fHora(new Date())}</b><span class="muted">${esc(fechaLarga())}</span></section>`;
+  const ultimas = r.ult.length ? `<section class="card"><h2>Últimas en este reloj</h2><div>${r.ult.slice(0, 5).map(x => `<div class="att" style="grid-template-columns:1fr auto"><div><div class="t">${esc(x.nombre)}</div><div class="s">${x.tipo === 'entrada' ? 'Entrada' : x.tipo === 'salida' ? 'Salida' : 'Marcación'} · ${fHora(x.cuando)} h</div></div>${x.pendiente ? '<span class="chip warn">Sin señal</span>' : '<span class="chip ok">OK</span>'}</div>`).join('')}</div></section>` : '';
+  if (r.modo === 'credencial') return `<main class="wrap rl">${cab}
+    <section class="card rl-cred"><div class="rl-video"><video id="rl-video" autoplay muted playsinline></video><span class="rl-marco"></span>${r.ocupado ? '<span class="rl-ocupado">Marcando…</span>' : ''}</div>
+      <b class="rl-tit">Apoyá tu credencial</b><span class="muted">o mostrale el QR a la cámara. La foto se saca sola.</span>
+      ${'NDEFReader' in window ? (r.nfcActivo ? '<span class="chip ok">Lector de tarjetas activo</span>' : '<button class="btn primary" data-act="rlNfc">Activar el lector de tarjetas</button>') : ''}
+      <input id="rl-wedge" class="rl-wedge" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lector externo de credenciales" data-vivo>
+      ${r.err ? `<p class="err" role="alert">${esc(r.err)}</p>` : ''}${r.camErr ? `<div class="warnbox small">${esc(r.camErr)}</div>` : ''}</section>
+    ${ultimas}<div class="row"><button class="btn sm ghost" data-act="rlModo" data-k="pin">Marcar con legajo y PIN</button><button class="btn sm ghost" data-act="rlCambiarObra">Cambiar de obra</button></div></main>`;
+  return `<main class="wrap rl">${cab}
     <form class="card rl-form" data-form="reloj" novalidate>
       <label class="f">Legajo<input class="inp rl-inp" id="rl-leg" data-rl="legajo" value="${esc(r.legajo)}" autocapitalize="none" autocomplete="off" enterkeyhint="next"></label>
       <label class="f">PIN<input class="inp num pin rl-inp" id="rl-pin" data-rl="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(r.pin)}"></label>
       ${r.err ? `<p class="err" role="alert">${esc(r.err)}</p>` : ''}
       <button class="btn primary block rl-btn" type="submit" ${r.ocupado ? 'disabled' : ''}>${r.ocupado ? 'Marcando…' : r.pedirFoto ? 'Sacar foto y marcar' : 'Marcar entrada o salida'}</button></form>
     <p class="hint">Cada persona marca con su legajo y su PIN: el mismo con el que entra a Operapto. La app sabe si es entrada o salida.</p>
-    ${r.ult.length ? `<section class="card"><h2>Últimas en este reloj</h2><div>${r.ult.slice(0, 5).map(x => `<div class="att" style="grid-template-columns:1fr auto"><div><div class="t">${esc(x.nombre)}</div><div class="s">${x.tipo === 'entrada' ? 'Entrada' : 'Salida'} · ${fHora(x.cuando)} h</div></div>${x.pendiente ? '<span class="chip warn">Sin señal</span>' : '<span class="chip ok">OK</span>'}</div>`).join('')}</div></section>` : ''}
-    <div class="row"><button class="btn sm ghost" data-act="rlCambiarObra">Cambiar de obra</button></div></main>`;
+    ${ultimas}<div class="row">${r.roster.length ? '<button class="btn sm ghost" data-act="rlModo" data-k="credencial">Marcar con credencial</button>' : ''}<button class="btn sm ghost" data-act="rlCambiarObra">Cambiar de obra</button></div></main>`;
 }
 // Campo de la foto fuera de la pantalla que se redibuja: si la vista se actualiza con la cámara abierta, la foto no se pierde.
 function campoFoto() {
@@ -237,17 +252,20 @@ async function alArchivoReloj(input) {
   try { marcarReloj(await comprimir(file, 900, 0.65, [`Operapto · Reloj · ${obra ? obra.nombre : ''}`, `Legajo ${r.legajo.trim()} · ${fFecha(now)} ${fHora(now)} h`])); }
   catch { r.err = 'No se pudo leer la foto. Probá de nuevo.'; render(); }
 }
-async function marcarReloj(foto) {
-  const r = R(), id = uuid(), legajo = r.legajo.trim(), pin = r.pin, path = foto ? `${E()}/${S.user.id}/reloj-${id}.jpg` : null;
+async function marcarReloj(foto, cred) {
+  const r = R(), id = uuid(), legajo = cred ? '' : r.legajo.trim(), pin = cred ? '' : r.pin, path = foto ? `${E()}/${S.user.id}/reloj-${id}.jpg` : null;
+  const quien = cred ? (await nombreCredencial(cred)) || 'Credencial' : 'Legajo ' + legajo;
   const soltar = () => { const el = document.activeElement; if (el && el.blur) el.blur(); };   // la pantalla no se redibuja con un campo activo
   soltar(); r.ocupado = true; r.pin = ''; render();
-  const fin = res => { soltar(); r.ocupado = false; r.res = res; r.legajo = ''; render(); setTimeout(() => { if (r.res === res) { r.res = null; render(); } }, res.ok ? 6000 : 9000); };
+  const fin = res => { soltar(); r.ocupado = false; r.res = res; r.legajo = ''; render(); setTimeout(() => { if (r.res === res) { r.res = null; render(); } }, cred ? (res.ok ? 3500 : 6000) : (res.ok ? 6000 : 9000)); };
   const guardarLocal = async () => {
     if (!foto) return fin({ ok: false, texto: 'Sin señal: con el reloj sin foto no se puede marcar. Probá cuando vuelva la conexión.' });
     await cola.agregar({ id, tipo: 'marca_reloj', uid: S.user.id, empresa_id: E(), archivos: [{ path, blob: foto, tipo: 'image/jpeg' }],
-      payload: { empresa_id: E(), obra_id: r.obra, legajo, sin_pin: true, foto_path: path, client_id: id, cuando: new Date().toISOString() } });
-    r.ult.unshift({ nombre: 'Legajo ' + legajo, tipo: '', cuando: new Date().toISOString(), pendiente: true }); r.ult = r.ult.slice(0, 10); ls.set('co_reloj_ult_' + S.m.id, r.ult);
-    fin({ ok: true, tipo: 'entrada', nombre: 'Legajo ' + legajo, texto: `Guardada sin señal a las ${fHora(new Date())}. Se envía sola cuando vuelva la conexión; el supervisor la confirma con la foto.` });
+      payload: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, foto_path: path, client_id: id, cuando: new Date().toISOString() }
+        : { empresa_id: E(), obra_id: r.obra, legajo, sin_pin: true, foto_path: path, client_id: id, cuando: new Date().toISOString() } });
+    r.ult.unshift({ nombre: quien, tipo: '', cuando: new Date().toISOString(), pendiente: true }); r.ult = r.ult.slice(0, 10); ls.set('co_reloj_ult_' + S.m.id, r.ult);
+    fin({ ok: true, tipo: 'entrada', nombre: quien, texto: cred ? `Guardada sin señal a las ${fHora(new Date())}. Se envía sola cuando vuelva la conexión.`
+      : `Guardada sin señal a las ${fHora(new Date())}. Se envía sola cuando vuelva la conexión; el supervisor la confirma con la foto.` });
     sync();
   };
   try {
@@ -255,7 +273,7 @@ async function marcarReloj(foto) {
       const { error } = await sb.storage.from('evidencias').upload(path, foto, { contentType: 'image/jpeg', upsert: false });
       if (error) { if (/fetch|network/i.test(error.message)) return guardarLocal(); throw error; }
     }
-    const { data, error } = await sb.functions.invoke('reloj', { body: { empresa_id: E(), obra_id: r.obra, legajo, pin, foto_path: path, client_id: id } });
+    const { data, error } = await sb.functions.invoke('reloj', { body: cred ? { empresa_id: E(), obra_id: r.obra, ...cred, foto_path: path, client_id: id } : { empresa_id: E(), obra_id: r.obra, legajo, pin, foto_path: path, client_id: id } });
     if (error) {
       let m = error.message; try { const b = await error.context.json(); if (b && b.error) m = b.error; } catch { if (!error.context || !error.context.status) return guardarLocal(); }
       return fin({ ok: false, texto: m });
@@ -268,13 +286,99 @@ async function marcarReloj(foto) {
   }
 }
 
+/* ---------------------------------------------------------------- reloj con credencial: cámara, QR, NFC y lector externo */
+let camara = null, lazo = null, lectorNfc = null, detector = null;
+const recientes = new Map();   // credencial → cuándo se leyó (cada una vale una vez por minuto: sigue frente a la cámara)
+const enKiosco = () => S.rl && S.m && S.m.rol === 'reloj' && S.rl.modo === 'credencial' && !S.rl.res && S.rl.obras && (S.rl.obras || []).some(o => o.id === S.rl.obra) && !S.rl.elegir;
+async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+async function nombreCredencial(cred) {
+  const r = R();
+  if (cred.credencial) { const h = await sha256(cred.credencial); const x = r.roster.find(q => q.h === h); return x && x.nombre; }
+  const x = r.roster.find(q => q.u && q.u === cred.uid); return x && x.nombre;
+}
+// Lo leído (QR, chip o lector externo) → credencial (código) o uid (número del chip).
+function interpretar(texto) {
+  const t = String(texto || '').trim();
+  const m = t.match(/OPERAPTO-C:([0-9a-f]{32})/i); if (m) return { credencial: m[1].toLowerCase() };
+  if (/^[0-9a-f]{32}$/i.test(t)) return { credencial: t.toLowerCase() };
+  const u = t.toLowerCase().replace(/[^0-9a-f]/g, ''); if (u.length >= 8 && u.length <= 20 && /^[0-9a-f:\-\s]+$/i.test(t)) return { uid: u };
+  return null;
+}
+async function procesar(texto) {
+  const r = R(); if (!enKiosco() || r.ocupado) return;
+  const cred = interpretar(texto);
+  if (!cred) { r.err = 'No reconozco esa credencial.'; return render(); }
+  const clave = cred.credencial || cred.uid, ahora = Date.now();
+  for (const [k, t] of recientes) if (ahora - t > 60000) recientes.delete(k);
+  if (recientes.has(clave)) return;
+  recientes.set(clave, ahora); r.err = '';
+  let foto = null;
+  const v = $('#rl-video');
+  if (v && v.videoWidth) {
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    const now = new Date(), obra = (r.obras || []).find(o => o.id === r.obra), nom = await nombreCredencial(cred);
+    const crudo = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    foto = await comprimir(crudo, 900, 0.65, [`Operapto · Reloj · ${obra ? obra.nombre : ''}`, `${nom || 'Credencial'} · ${fFecha(now)} ${fHora(now)} h`]);
+  } else if (r.pedirFoto) { r.err = 'La cámara no está lista: permití el uso de la cámara para marcar.'; return render(); }
+  marcarReloj(foto, cred);
+}
+async function prenderCamara() {
+  const r = R();
+  if (!camara) {
+    try { camara = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false }); r.camErr = ''; }
+    catch { r.camErr = 'No se pudo usar la cámara. Permitila en el navegador: hace falta para la foto y para leer el QR.'; render(); return; }
+  }
+  const v = $('#rl-video'); if (v && v.srcObject !== camara) { v.srcObject = camara; v.play().catch(() => {}); }
+  if (!lazo) lazo = setInterval(buscarQr, 400);
+}
+function apagarCamara() { if (camara) { camara.getTracks().forEach(t => t.stop()); camara = null; } if (lazo) { clearInterval(lazo); lazo = null; } }
+let jsqr = null;
+async function buscarQr() {
+  if (!enKiosco()) return; const v = $('#rl-video'); if (!v || !v.videoWidth || R().ocupado) return;
+  try {
+    if ('BarcodeDetector' in window) {
+      detector ||= new window.BarcodeDetector({ formats: ['qr_code'] });
+      const cs = await detector.detect(v); if (cs.length) procesar(cs[0].rawValue);
+      return;
+    }
+    jsqr ||= new Promise((ok, no) => { if (window.jsQR) return ok(window.jsQR); const s = document.createElement('script'); s.src = 'vendor/jsqr-1.4.0.js'; s.onload = () => ok(window.jsQR); s.onerror = no; document.head.append(s); });
+    const f = await jsqr, w = 480, h = Math.round(w * v.videoHeight / v.videoWidth), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.drawImage(v, 0, 0, w, h); const q = f(x.getImageData(0, 0, w, h).data, w, h); if (q && q.data) procesar(q.data);
+  } catch { /* cuadro ilegible: se sigue intentando */ }
+}
+// Después de cada dibujo: prende la cámara y deja el foco en el campo del lector externo (los lectores USB/Bluetooth "escriben" el código y Enter).
+export function despues() {
+  if (!enKiosco()) { if (camara && !(S.rl && S.rl.res && S.rl.modo === 'credencial')) apagarCamara(); return; }
+  prenderCamara();
+  const w = $('#rl-wedge');
+  if (w && !w.dataset.listo) {
+    w.dataset.listo = '1';
+    w.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const t = w.value; w.value = ''; procesar(t); } });
+    if (!document.activeElement || document.activeElement === document.body) w.focus({ preventScroll: true });
+  }
+}
+document.addEventListener('click', () => setTimeout(() => { if (enKiosco()) { const w = $('#rl-wedge'); if (w && document.activeElement === document.body) w.focus({ preventScroll: true }); } }, 0));
+async function activarNfc() {
+  const r = R();
+  try {
+    lectorNfc = new window.NDEFReader(); await lectorNfc.scan();
+    lectorNfc.onreading = ev => {
+      let t = null;
+      for (const rec of ev.message.records) if (rec.recordType === 'text') { try { t = new TextDecoder(rec.encoding || 'utf-8').decode(rec.data); } catch { /* registro ilegible */ } }
+      procesar(t && /OPERAPTO-C:/i.test(t) ? t : ev.serialNumber);
+    };
+    lectorNfc.onreadingerror = () => { R().err = 'No se pudo leer la tarjeta: apoyala de nuevo, quieta.'; render(); };
+    r.nfcActivo = true; r.err = ''; render();
+  } catch (e) { r.err = e && e.name === 'NotAllowedError' ? 'Hay que permitir el NFC para leer las tarjetas.' : 'Este teléfono no puede leer tarjetas NFC (o el NFC está apagado).'; render(); }
+}
+
 /* ================================================================ panel: asistencia */
 const P = () => S.adm;
 // Carga perezosa desde la vista, sin repetir el pedido mientras está en curso.
 const enCurso = new Set();
 const una = (k, f) => { if (enCurso.has(k)) return; enCurso.add(k); setTimeout(() => f().finally(() => enCurso.delete(k)), 0); };
 const AS = () => (P().as ||= { vista: 'hoy', obra: '', hoy: null, per: { ...quincena(), datos: null, abierto: null }, rev: null, man: null, anular: null, aj: null, busca: '' });
-export function cargarAsistencia() { const s = AS(); ({ hoy: cargarHoy, periodo: cargarPeriodo, revisar: cargarRevisar, ajustes: cargarAjustes })[s.vista](); }
+export function cargarAsistencia() { const s = AS(); ({ hoy: cargarHoy, periodo: cargarPeriodo, revisar: cargarRevisar, ajustes: cargarAjustes, credenciales: Cr.cargarCredenciales })[s.vista](); }
 async function cargarHoy() {
   const s = AS(), h = dayKey(new Date());
   const [r, mk] = await Promise.all([sb.rpc('asistencia', { p_empresa: E(), p_desde: h, p_hasta: h }),
@@ -325,9 +429,9 @@ export function porPersona(x) {
 export function vAsistencia() {
   const s = AS(), a = P();
   if (s.cartel) return '';
-  const sub = [['hoy', 'Hoy'], ['periodo', 'Horas para sueldos'], ['revisar', `Autorizar${s.nRevisar ? ` (${s.nRevisar})` : ''}`], ['ajustes', 'Horarios, obras y relojes']]
+  const sub = [['hoy', 'Hoy'], ['periodo', 'Horas para sueldos'], ['revisar', `Autorizar${s.nRevisar ? ` (${s.nRevisar})` : ''}`], ['credenciales', 'Credenciales'], ['ajustes', 'Horarios, obras y relojes']]
     .map(([k, l]) => `<button class="tab ${s.vista === k ? 'on' : ''}" data-act="asVista" data-k="${k}">${l}</button>`).join('');
-  const body = { hoy: vHoy, periodo: vPeriodo, revisar: vRevisar, ajustes: vAjustes }[s.vista]();
+  const body = { hoy: vHoy, periodo: vPeriodo, revisar: vRevisar, ajustes: vAjustes, credenciales: () => Cr.vCredenciales(una) }[s.vista]();
   return `<nav class="tabs sub no-print">${sub}</nav>${body}`;
 }
 const selObra = (id, k) => `<select class="inp" id="${id}" data-as="${k}" data-vivo><option value="">Todas las obras</option>${P().d.obras.filter(o => o.activa).map(o => `<option value="${o.id}" ${AS()[k] === o.id ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select>`;
@@ -532,9 +636,11 @@ export const A = {
   // reloj
   rlObra: b => { const r = R(); r.obra = b.dataset.id; r.elegir = false; ls.set('co_reloj_obra_' + S.m.id, r.obra); render(); },
   rlCambiarObra: () => { R().elegir = true; render(); },
+  rlModo: b => { const r = R(); r.modo = b.dataset.k; r.err = ''; ls.set('co_reloj_modo_' + S.m.id, r.modo); if (r.modo !== 'credencial') apagarCamara(); render(); },
+  rlNfc: () => activarNfc(),
   rlListo: () => { R().res = null; render(); setTimeout(() => { const i = $('#rl-leg'); i && i.focus(); }, 50); },
   // panel
-  asVista: b => { const s = AS(); s.vista = b.dataset.k; s.man = null; s.anular = null; s.dia = null; if (s.vista === 'revisar') s.rev = null; if (s.vista === 'ajustes') s.aj = null; if (s.vista === 'hoy') s.hoy = null; render(); cargarAsistencia(); },
+  asVista: b => { const s = AS(); s.vista = b.dataset.k; s.man = null; s.anular = null; s.dia = null; if (s.vista === 'revisar') s.rev = null; if (s.vista === 'ajustes') s.aj = null; if (s.vista === 'hoy') s.hoy = null; if (s.vista === 'credenciales') { if (P().cr) P().cr.lista = null; return render(); } render(); cargarAsistencia(); },
   asAtajo: b => { const p = AS().per; Object.assign(p, { q: quincena(), qa: quincena('anterior'), m: mes(), ma: mes('anterior') }[b.dataset.k]); p.abierto = null; cargarPeriodo(); },
   asAbrir: b => { const p = AS().per; p.abierto = p.abierto === b.dataset.id ? null : b.dataset.id; AS().dia = null; render(); },
   asVerDia: async b => {
