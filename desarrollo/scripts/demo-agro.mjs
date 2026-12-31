@@ -218,6 +218,17 @@ for (const [leg, k, tipo] of [['417', 1, 'entrada'], ['418', 1, 'entrada'], ['41
 }
 const COLS = 'empresa_id, miembro_id, obra_id, tipo, cuando, modo, lat, lng, precision_m, distancia_m, dentro, foto_path, registrado_por, verificada, observacion, autorizacion, lugar';
 for (let i = 0; i < marcas.length; i += 200) S.push(`insert into marcaciones (${COLS}) values ${marcas.slice(i, i + 200).join(',\n')}`);
+// Credenciales (tarjeta NFC + QR) para quienes marcan en el reloj del galpón: casi todas con el chip grabado,
+// dos solo con el QR, y una perdida (dada de baja) que se reemplazó.
+const hex = () => randomBytes(16).toString('hex'), uidChip = () => '04' + randomBytes(6).toString('hex');
+for (const [leg, , modo] of grupos) if (modo === 'reloj') {
+  const chip = !['409', '410'].includes(leg);
+  if (leg === '403') S.push(`insert into credenciales (empresa_id, miembro_id, codigo, nfc_uid, grabada_en, estado, baja_motivo, baja_en, baja_por, emitida_por, emitida_en)
+    values ('${E}', '${M[leg].id}', '${hex()}', null, now() - interval '25 days', 'baja', 'Perdida en la finca', now() - interval '9 days', '${M['100'].id}', '${M['100'].id}', now() - interval '26 days')`);
+  S.push(`insert into credenciales (empresa_id, miembro_id, codigo, nfc_uid, grabada_en, emitida_por, emitida_en)
+    values ('${E}', '${M[leg].id}', '${hex()}', ${chip ? `'${uidChip()}'` : 'null'}, ${chip ? `now() - interval '${leg === '403' ? 9 : 25} days'` : 'null'}, '${M['100'].id}', now() - interval '${leg === '403' ? 9 : 26} days')`);
+  S.push(`update miembros set foto_ref = '${P.selfie}' where id = '${M[leg].id}'`);
+}
 // Costo por hora del personal (solo lo ve administración): la mano de obra por finca sale del tarjetero.
 S.push(`insert into costos_personal (miembro_id, empresa_id, costo_hora) select id, '${E}', case rol::text when 'personal' then 4300 when 'operario' then 6200 else 8800 end
   from miembros where empresa_id = '${E}' and rol::text in ('personal', 'operario', 'supervisor')`);
